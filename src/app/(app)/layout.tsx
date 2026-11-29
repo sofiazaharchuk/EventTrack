@@ -10,7 +10,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <div className="shell">
       <aside className="side">
-        <div className="logo">📅 EventLog</div>
+        <div className="logo"><img src="/icons/favicon-64.png" alt="" width={26} height={26} /><span>EventLog</span></div>
         <nav className="navs" aria-label="Меню"><NavLinks /></nav>
         <Link className="btn primary newbtn" href="/events/new"><span className="plus">+</span><span className="lbl"> Новий захід</span></Link>
         <div className="spacer" />

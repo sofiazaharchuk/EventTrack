@@ -40,13 +40,15 @@ const BTN = {
   report: "📊 Звіт",
   site: "🌐 Сайт",
   help: "❓ Допомога",
+  space: "👥 Простір",
+  trash: "🗑 Кошик",
 };
 const BTN_TO_CMD: Record<string, string> = {
   [BTN.add]: "/add", [BTN.find]: "/search", [BTN.week]: "/week", [BTN.list]: "/list",
-  [BTN.report]: "/report", [BTN.site]: "/site", [BTN.help]: "/help",
+  [BTN.report]: "/report", [BTN.site]: "/site", [BTN.help]: "/help", [BTN.space]: "/space", [BTN.trash]: "/trash",
 };
 const MAIN_KEYBOARD = {
-  keyboard: [[{ text: BTN.add }, { text: BTN.find }], [{ text: BTN.week }, { text: BTN.list }], [{ text: BTN.report }, { text: BTN.site }, { text: BTN.help }]],
+  keyboard: [[{ text: BTN.add }, { text: BTN.find }], [{ text: BTN.week }, { text: BTN.list }], [{ text: BTN.space }, { text: BTN.trash }], [{ text: BTN.report }, { text: BTN.site }, { text: BTN.help }]],
   resize_keyboard: true,
   is_persistent: true,
   input_field_placeholder: "Надішли захід, посилання чи файл…",
@@ -125,9 +127,28 @@ async function spaceView(admin: DB, p: Profile): Promise<View> {
     callback_data: `w:${w.id}`,
   }]);
   return {
-    text: "👥 <b>Простір</b>\nЗаходи додаються й показуються в обраному просторі. Інші користувачі бачать лише ті простори, до яких їх запросили.",
-    keyboard: rows(...list, MENU_BTN),
+    text: "👥 <b>Простір</b>\nЗаходи додаються й показуються в обраному просторі (✅ — поточний). Натисни на простір, щоб переключитись, або створи новий. Інші користувачі бачать лише ті простори, до яких їх запросили.",
+    keyboard: rows(...list, [{ text: "➕ Новий простір", callback_data: "wn" }], MENU_BTN),
   };
+}
+
+const MAX_OWN_SPACES = 5;
+
+/** Створює новий простір із Telegram (автор — власник) і одразу переключає на нього. */
+async function createSpaceFromBot(admin: DB, chatId: number, p: Profile, raw: string) {
+  const name = raw.replace(/\s+/g, " ").trim().slice(0, 60);
+  if (name.length < 2) return sendMessage(chatId, "Назва надто коротка. Спробуй ще раз: 👥 Простір → ➕ Новий простір.", rows([{ text: "👥 Простір", callback_data: "m:space" }], MENU_BTN));
+  const { count } = await admin.from("workspaces").select("id", { count: "exact", head: true }).eq("created_by", p.id);
+  if ((count ?? 0) >= MAX_OWN_SPACES) return sendMessage(chatId, `Можна створити до ${MAX_OWN_SPACES} просторів. Видали непотрібний на сайті.`, rows(MENU_BTN));
+  const { data: w, error } = await admin.from("workspaces").insert({ name, created_by: p.id }).select("id").single();
+  if (error || !w) return sendMessage(chatId, `Не вдалося створити простір: ${esc(error?.message ?? "")}`, rows(MENU_BTN));
+  const { error: e2 } = await admin.from("workspace_members").insert({ workspace_id: w.id, user_id: p.id, role: "owner" });
+  if (e2) {
+    await admin.from("workspaces").delete().eq("id", w.id);
+    return sendMessage(chatId, `Не вдалося створити простір: ${esc(e2.message)}`, rows(MENU_BTN));
+  }
+  await admin.from("profiles").update({ default_workspace_id: w.id }).eq("id", p.id);
+  return sendMessage(chatId, `✅ Створено простір <b>${esc(name)}</b> і вибрано його.\nТепер усі нові заходи додаватимуться сюди. Запросити людей можна на сайті: Налаштування → Учасники простору.`, rows([{ text: "👥 Простори", callback_data: "m:space" }], MENU_BTN));
 }
 
 const notLinked = (chatId: number) =>
@@ -190,7 +211,7 @@ const SEARCH_HELP =
   "<i>Приклади:</i>\n• безкоштовна конференція з кібербезпеки в Україні\n• онлайн-курс Python для початківців з сертифікатом\n• хакатон зі штучного інтелекту у грудні";
 
 // Стан «чекаю текст від користувача» (kind: search | sub): у БД (для webhook) + у пам'яті процесу (запасний варіант для локального бота)
-type AwaitKind = "search" | "sub";
+type AwaitKind = "search" | "sub" | "ws";
 const awaitingMem = new Map<string, { kind: AwaitKind; until: number }>();
 
 async function setAwaiting(admin: DB, p: Profile, ws: string, kind: AwaitKind = "search") {
@@ -347,6 +368,7 @@ async function handleContent(admin: DB, chatId: number, profile: Profile, m: any
     const kind = await getAwaiting(admin, profile);
     if (kind) {
       await clearAwaiting(admin, profile);
+      if (kind === "ws") return createSpaceFromBot(admin, chatId, profile, text);
       const wsId = await getEditableWorkspace(admin, profile);
       if (!wsId) return sendMessage(chatId, "У тебе лише перегляд — додавати заходи не можна.");
       if (kind === "sub") return addSubscription(admin, chatId, profile, wsId, text.slice(0, 200));
@@ -777,6 +799,10 @@ async function handleCallback(admin: DB, cb: any) {
     if (!(await memberships(admin, profile)).some((m: any) => m.workspace_id === target)) return;
     await admin.from("profiles").update({ default_workspace_id: target }).eq("id", profile.id);
     return edit(menuView(await wsName(admin, target)));
+  }
+  if (kind === "wn") {
+    await setAwaiting(admin, profile, ws, "ws");
+    return edit({ text: "➕ <b>Новий простір</b>\nНапиши назву (наприклад: «Команда хакатону»). До 60 символів.", keyboard: rows([{ text: "❌ Скасувати", callback_data: "m:space" }]) });
   }
   if (kind === "l") return edit(await renderList(admin, ws, Number(a) || 0));
   if (kind === "t") return edit(await renderList(admin, ws, Number(b) || 0, a));

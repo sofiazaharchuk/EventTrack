@@ -53,7 +53,7 @@ export async function restoreEvent(db: SupabaseClient, ws: string, trashId: stri
   if (!row) throw new Error("Запису в кошику вже нема");
   const snap = row.snapshot as Snapshot;
 
-  const ev = { ...snap.event, created_by: userId };
+  const ev: Record<string, any> = { ...snap.event, created_by: userId };
   const { error: e1 } = await db.from("events").insert(ev);
   if (e1) throw new Error(e1.message);
   const id = ev.id as string;
