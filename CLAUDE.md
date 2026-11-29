@@ -56,6 +56,11 @@ npm run typecheck
 - Скидання пароля: `requestPasswordReset` (генерує recovery-токен через admin і шле посилання **лише в підключений Telegram**; відповідь завжди однакова) → `/auth/reset` (`verifyOtp`) → `/settings#password` (`changePassword`). Листи не використовуються.
 - Google: `signInGoogle` (Supabase OAuth) → `/auth/callback`. Налаштування провайдера — у README, розділ 12.
 
+## Кошик, дублікати, PWA
+- Видалення заходу йде через `trashEvent()` (`lib/trash.ts`) — знімок у `event_trash`, реальний `delete` лише після цього; відновлення — `restoreEvent()`. Не повертай жорстке видалення в `deleteEvent` та callback `xy` бота. Файли Storage видаляються лише в `purgeTrash`.
+- `lib/dups.ts` — чиста `matchDuplicates()`; попередження не блокують збереження. Нові місця створення заходів мають викликати `findDuplicates`.
+- PWA: `sw.js` не повинен кешувати HTML/дані (приватні); шляхи `manifest.webmanifest`, `sw.js`, `offline.html` виключені з `middleware` matcher.
+
 ## Кросплатформність (Windows / macOS / Linux)
 - Скрипти — лише через `npm run`, без `cp`/`rm`/bash; для файлових операцій у скриптах — Node (`scripts/init-env.mjs`). Node ≥ 20.6 (`engines`, `.nvmrc`).
 - Переноси рядків — LF (`.gitattributes`, `.editorconfig`). Імпорти — точно за регістром файлів (Linux чутливий до регістру).
@@ -79,4 +84,4 @@ npm run typecheck
 - Перед відповіддю по можливості перевір результат (скріншот статичного макета/CSS, `tsc`), в кінці — коротко що змінилось і що зробити.
 
 ## Ідеї на потім
-Magic link і пошта-нагадування · обмеження реєстрації списком пошт · «кошик» видалених · «Змінити» в чернетці бота · деплой на Vercel + webhook + cron · швидке «Завершено» прямо у списку заходів · портфоліо/публічна сторінка · OCR/голос.
+Magic link і пошта-нагадування · обмеження реєстрації списком пошт · «Змінити» в чернетці бота · швидке «Завершено» прямо у списку заходів · портфоліо/публічна сторінка · OCR/голос.

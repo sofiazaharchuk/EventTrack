@@ -1,5 +1,6 @@
 "use server";
 
+import { trashEvent, restoreEvent, purgeTrash } from "@/lib/trash";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
@@ -162,16 +163,36 @@ const STATUS_LABEL: Record<string, string> = {
   idea: "Цікаво", registered: "Зареєстровано", attended: "Відвідано", completed: "Завершено", cancelled: "Скасовано", missed: "Пропущено",
 };
 
+/** «Видалення» = у кошик на 30 днів (відновлення на сторінці «Кошик»). */
 export async function deleteEvent(fd: FormData) {
-  const { supabase, canEdit } = await getCtx();
+  const { supabase, user, workspace, canEdit } = await getCtx();
   if (!canEdit) throw new Error("Немає прав");
-  const id = String(fd.get("id"));
-  // видаляємо файли зі сховища
-  const { data: files } = await supabase.from("event_files").select("storage_path").eq("event_id", id);
-  if (files?.length) await supabase.storage.from("event-files").remove(files.map((f) => f.storage_path));
-  await supabase.from("events").delete().eq("id", id);
+  await trashEvent(supabase, workspace.id, String(fd.get("id")), user.id);
   revalidatePath("/", "layout");
   redirect("/events");
+}
+
+export async function restoreFromTrash(fd: FormData) {
+  const { supabase, user, workspace, canEdit } = await getCtx();
+  if (!canEdit) throw new Error("Немає прав");
+  const r = await restoreEvent(supabase, workspace.id, String(fd.get("id")), user.id, createAdmin());
+  revalidatePath("/", "layout");
+  redirect(`/events/${r.eventId}`);
+}
+
+export async function purgeFromTrash(fd: FormData) {
+  const { supabase, workspace, canEdit } = await getCtx();
+  if (!canEdit) throw new Error("Немає прав");
+  await purgeTrash(supabase, workspace.id, String(fd.get("id")));
+  revalidatePath("/trash");
+}
+
+export async function emptyTrash() {
+  const { supabase, workspace, canEdit } = await getCtx();
+  if (!canEdit) throw new Error("Немає прав");
+  const { data } = await supabase.from("event_trash").select("id").eq("workspace_id", workspace.id);
+  for (const r of data ?? []) await purgeTrash(supabase, workspace.id, r.id);
+  revalidatePath("/trash");
 }
 
 // ---------- Посилання ----------

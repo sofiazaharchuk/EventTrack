@@ -16,7 +16,10 @@ export default async function Events({ searchParams }: { searchParams: Promise<R
     <>
       <div className="row between">
         <h1>Заходи</h1>
-        {canEdit && <Link className="btn primary" href="/events/new">+ Новий</Link>}
+        <div className="row" style={{ gap: 8 }}>
+          <Link className="btn" href="/trash">🗑 Кошик</Link>
+          {canEdit && <Link className="btn primary" href="/events/new">+ Новий</Link>}
+        </div>
       </div>
 
       <form className="card grid g3" method="get">

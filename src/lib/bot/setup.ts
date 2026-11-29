@@ -18,6 +18,7 @@ export async function setupBot() {
       { command: "menu", description: "🏠 Головне меню" },
       { command: "search", description: "🔎 Знайти захід в інтернеті" },
       { command: "subs", description: "🔔 Підписки на теми" },
+      { command: "trash", description: "🗑 Кошик (відновити захід)" },
       { command: "add", description: "➕ Як додати захід" },
       { command: "week", description: "📅 Найближчі 7 днів" },
       { command: "list", description: "🗂 Мої заходи" },

@@ -141,6 +141,16 @@ export default async function Settings({ searchParams }: { searchParams: Promise
       </section>
 
       <section className="card">
+        <h2>📱 Встановити як застосунок</h2>
+        <p className="muted small" style={{ margin: "0 0 6px" }}>Сайт можна додати на головний екран телефона — він відкриватиметься як звичайний застосунок.</p>
+        <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
+          <li><b>Android (Chrome):</b> меню ⋮ → «Установити застосунок» (або «Додати на головний екран»).</li>
+          <li><b>iPhone (Safari):</b> кнопка «Поділитися» → «На початковий екран».</li>
+          <li><b>Комп'ютер (Chrome/Edge):</b> значок «Встановити» в адресному рядку.</li>
+        </ul>
+      </section>
+
+      <section className="card">
         <h2>➕ Новий спільний простір</h2>
         <form action={createWorkspace} className="row">
           <input name="name" placeholder="Напр.: Команда хакатону" required style={{ width: 260 }} />

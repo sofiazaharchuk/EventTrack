@@ -77,7 +77,7 @@ export default async function Home() {
               <div className="row acts">
                 <form action={setEventStatus}><input type="hidden" name="id" value={e.id} /><input type="hidden" name="status" value="completed" /><button className="btn sm primary">✅ Завершено</button></form>
                 <form action={setEventStatus}><input type="hidden" name="id" value={e.id} /><input type="hidden" name="status" value="missed" /><button className="btn sm">⏭ Пропустила</button></form>
-                <form action={deleteEvent}><input type="hidden" name="id" value={e.id} /><ConfirmButton className="btn sm danger" message="Видалити цей захід разом із файлами?">🗑 Видалити</ConfirmButton></form>
+                <form action={deleteEvent}><input type="hidden" name="id" value={e.id} /><ConfirmButton className="btn sm danger" message="Перенести захід у кошик? Його можна відновити протягом 30 днів.">🗑 У кошик</ConfirmButton></form>
               </div>
             </div>
           ))}

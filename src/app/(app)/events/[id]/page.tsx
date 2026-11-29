@@ -131,7 +131,7 @@ export default async function EventPage({
           {canEdit && (
             <form action={deleteEvent}>
               <input type="hidden" name="id" value={id} />
-              <ConfirmButton className="btn danger" message="Видалити захід разом із файлами? Це незворотно.">🗑 Видалити</ConfirmButton>
+              <ConfirmButton className="btn danger" message="Перенести захід у кошик? Його можна відновити протягом 30 днів.">🗑 У кошик</ConfirmButton>
             </form>
           )}
           {gcal ? (
@@ -241,7 +241,7 @@ export default async function EventPage({
           <EventFormLoader ev={ev} workspaceId={workspace.id} topics={topics} />
           <form action={deleteEvent} style={{ marginTop: 16 }}>
             <input type="hidden" name="id" value={id} />
-            <ConfirmButton className="btn danger" message="Видалити захід разом із файлами? Це незворотно.">🗑 Видалити захід разом із файлами</ConfirmButton>
+            <ConfirmButton className="btn danger" message="Перенести захід у кошик? Його можна відновити протягом 30 днів.">🗑 Перенести в кошик</ConfirmButton>
           </form>
         </>
       )}

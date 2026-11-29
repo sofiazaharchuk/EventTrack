@@ -7,6 +7,8 @@ import { fmtDateTime, currentYm, monthBounds, addDays, ymd, zonedToIso } from ".
 import { EVENT_TYPES, STATUSES, MY_ROLES, FILE_KINDS, LINK_KINDS, safeUrl } from "../types";
 import { extractUrls, fetchPage } from "../web";
 import { summarize } from "../queries";
+import { trashEvent, restoreEvent, TRASH_SQL_HINT, TRASH_DAYS, daysLeft } from "../trash";
+import { findDuplicates, dupWarning } from "../dups";
 import { googleCalendarUrl } from "../ics";
 import { answerCallback, downloadFile, editMessage, esc, sendMessage, typing, type Keyboard } from "../telegram";
 
@@ -59,6 +61,17 @@ const HELP_ADD =
   "Я покажу чернетку, ти натискаєш ✅ — і захід з'являється на сайті.\n\n" +
   "<b>Дописати до наявного заходу:</b> 🗂 Мої заходи → обери захід → «✏️ Дописати інформацію».";
 
+async function trashView(admin: DB, p: Profile): Promise<View> {
+  const ws = p.default_workspace_id ?? (await memberships(admin, p))[0]?.workspace_id;
+  if (!ws) return { text: "Простір не знайдено.", keyboard: rows(MENU_BTN) };
+  const { data, error } = await admin.from("event_trash").select("id,title,deleted_at").eq("workspace_id", ws).order("deleted_at", { ascending: false }).limit(10);
+  if (error) return { text: /event_trash|does not exist|schema cache/i.test(error.message) ? esc(TRASH_SQL_HINT) : `Не вдалося: ${esc(error.message)}`, keyboard: rows(MENU_BTN) };
+  if (!data?.length) return { text: "🗑 <b>Кошик порожній.</b>", keyboard: rows(MENU_BTN) };
+  const L = ["🗑 <b>Кошик</b> — обери захід, щоб відновити:", ""];
+  data.forEach((t: any, i: number) => L.push(`${i + 1}. ${esc(t.title)} <i>(лишилось днів: ${daysLeft(t.deleted_at)})</i>`));
+  return { text: L.join("\n"), keyboard: rows(...data.map((t: any, i: number) => [{ text: `↩ ${i + 1}. ${trunc(t.title, 40)}`, callback_data: `tr:${t.id}` }]), MENU_BTN) };
+}
+
 const menuView = (wsName?: string): View => ({
   text: `🏠 <b>Головне меню</b>${wsName ? `\n👥 Простір: <b>${esc(wsName)}</b>` : ""}\nОбери розділ або просто надішли мені захід.`,
   keyboard: rows(
@@ -66,7 +79,7 @@ const menuView = (wsName?: string): View => ({
     [{ text: "🏷 За темами", callback_data: "m:topics" }, { text: "📊 Звіти", callback_data: "m:report" }],
     [{ text: "🔎 Знайти захід", callback_data: "m:find" }, { text: "🔔 Підписки", callback_data: "m:subs" }],
     [{ text: "➕ Як додати", callback_data: "m:add" }, { text: "👥 Простір", callback_data: "m:space" }],
-    [{ text: "❓ Допомога", callback_data: "m:help" }],
+    [{ text: "🗑 Кошик", callback_data: "m:trash" }, { text: "❓ Допомога", callback_data: "m:help" }],
     siteBtn("🌐 Відкрити сайт", "/"),
   ),
 });
@@ -320,7 +333,11 @@ async function foundToDraft(admin: DB, chatId: number, p: Profile, rowId: string
   });
   const { data: d, error } = await admin.from("tg_drafts").insert({ profile_id: p.id, workspace_id: editWs, payload: draft }).select("id").single();
   if (error || !d) return sendMessage(chatId, `Не вдалося створити чернетку: ${esc(error?.message ?? "")}`);
-  return sendMessage(chatId, renderDraft(draft), [[{ text: "✅ Додати на сайт", callback_data: `ok:${d.id}` }, { text: "❌ Скасувати", callback_data: `no:${d.id}` }]]);
+  const dups = await draftDups(admin, editWs, draft);
+  return sendMessage(chatId, renderDraft(draft) + (dups.length ? "\n\n" + dupWarning(dups) : ""), [
+    [{ text: "✅ Додати на сайт", callback_data: `ok:${d.id}` }, { text: "❌ Скасувати", callback_data: `no:${d.id}` }],
+    ...(dups.length ? [[{ text: "👁 Подивитись схожий", callback_data: `e:${dups[0].id}` }]] : []),
+  ]);
 }
 
 // ---------- розбір повідомлення ШІ ----------
@@ -441,8 +458,10 @@ async function handleContent(admin: DB, chatId: number, profile: Profile, m: any
   if (error || !row) return reply(`Не вдалося зберегти чернетку: ${esc(error?.message ?? "невідома помилка")}`);
 
   const target = draft.action === "update" ? known.find((e: any) => e.id === draft.target_event_id) : null;
-  await reply((aiNote ? aiNote + "\n\n" : "") + renderDraft(draft, target?.title, att?.name), [
+  const dups = draft.action === "create" ? await draftDups(admin, workspaceId, draft) : [];
+  await reply((aiNote ? aiNote + "\n\n" : "") + renderDraft(draft, target?.title, att?.name) + (dups.length ? "\n\n" + dupWarning(dups) : ""), [
     [{ text: "✅ Зберегти", callback_data: `ok:${row.id}` }, { text: "❌ Скасувати", callback_data: `no:${row.id}` }],
+    ...(dups.length ? [[{ text: "👁 Подивитись схожий", callback_data: `e:${dups[0].id}` }]] : []),
     ...(draft.action === "update" && !focus ? [[{ text: "➕ Це новий захід", callback_data: `new:${row.id}` }]] : []),
   ]);
 }
@@ -467,6 +486,18 @@ function fallbackDraft(text: string, pages: { url: string; title: string; text: 
       type: "other",
     },
   });
+}
+
+/** Схожі заходи для чернетки; помилки перевірки ніколи не ламають додавання. */
+async function draftDups(admin: DB, ws: string, d: Draft) {
+  try {
+    const f = d.fields;
+    let starts: string | null = null;
+    try { starts = f.starts_at ? zonedToIso(f.starts_at) : null; } catch { /* без дати */ }
+    return await findDuplicates(admin, ws, { title: f.title, url: f.url, registration_url: f.registration_url, starts_at: starts });
+  } catch {
+    return [];
+  }
 }
 
 function renderDraft(d: Draft, targetTitle?: string, fileName?: string): string {
@@ -664,6 +695,7 @@ async function handleCommand(admin: DB, chatId: number, p: Profile, text: string
   if (cmd === "/space") return show(await spaceView(admin, p));
   if (cmd === "/add") return sendMessage(chatId, HELP_ADD);
   if (cmd === "/subs") return show(await subsView(admin, p));
+  if (cmd === "/trash") return show(await trashView(admin, p));
   if (cmd === "/search") {
     if (arg) {
       const wsId = await getEditableWorkspace(admin, p);
@@ -673,7 +705,7 @@ async function handleCommand(admin: DB, chatId: number, p: Profile, text: string
     return askSearch(admin, chatId, p, await getEditableWorkspace(admin, p));
   }
   if (cmd === "/help") {
-    return sendMessage(chatId, HELP_ADD + "\n\n<b>Команди</b>\n/menu · /search (знайти захід) · /subs (підписки на теми) · /week · /list · /report · /find слово · /space · /site · /ai (перевірка ШІ)");
+    return sendMessage(chatId, HELP_ADD + "\n\n<b>Команди</b>\n/menu · /search (знайти захід) · /subs (підписки) · /trash (кошик) · /week · /list · /report · /find слово · /space · /site · /ai (перевірка ШІ)");
   }
   if (cmd === "/site") {
     const u = APP() || "http://localhost:3000";
@@ -736,8 +768,9 @@ async function handleCallback(admin: DB, cb: any) {
     if (a === "report") return edit(reportMenu());
     if (a === "add") return edit({ text: HELP_ADD, keyboard: rows(MENU_BTN) });
     if (a === "subs") return edit(await subsView(admin, profile));
+    if (a === "trash") return edit(await trashView(admin, profile));
     if (a === "find") return askSearch(admin, chatId, profile, await getEditableWorkspace(admin, profile));
-    if (a === "help") return edit({ text: HELP_ADD + "\n\n<b>Команди</b>\n/menu · /search (знайти захід) · /subs (підписки на теми) · /week · /list · /report · /find слово · /space · /site · /ai (перевірка ШІ)", keyboard: rows(MENU_BTN) });
+    if (a === "help") return edit({ text: HELP_ADD + "\n\n<b>Команди</b>\n/menu · /search (знайти захід) · /subs (підписки) · /trash (кошик) · /week · /list · /report · /find слово · /space · /site · /ai (перевірка ШІ)", keyboard: rows(MENU_BTN) });
   }
   if (kind === "w") {
     const target = data.slice(2);
@@ -800,19 +833,37 @@ async function handleCallback(admin: DB, cb: any) {
   if (kind === "fa") return foundToDraft(admin, chatId, profile, a, Number(b));
   if (kind === "x") {
     return edit({
-      text: "🗑 <b>Видалити цей захід разом із файлами?</b>\nЦе незворотно.",
-      keyboard: rows([{ text: "✅ Так, видалити", callback_data: `xy:${a}` }, { text: "❌ Ні", callback_data: `e:${a}` }]),
+      text: `🗑 <b>Перенести захід у кошик?</b>\nЙого можна відновити протягом ${TRASH_DAYS} днів (🗑 Кошик у меню).`,
+      keyboard: rows([{ text: "✅ Так, у кошик", callback_data: `xy:${a}` }, { text: "❌ Ні", callback_data: `e:${a}` }]),
     });
   }
   if (kind === "xy") {
     const editWs = await getEditableWorkspace(admin, profile);
     if (!editWs) return edit({ text: "Немає прав видаляти.", keyboard: rows(MENU_BTN) });
-    const { data: ev } = await admin.from("events").select("id,title").eq("id", a).eq("workspace_id", editWs).maybeSingle();
-    if (!ev) return edit({ text: "Захід уже видалено.", keyboard: rows(MENU_BTN) });
-    const { data: files } = await admin.from("event_files").select("storage_path").eq("event_id", a);
-    if (files?.length) await admin.storage.from("event-files").remove(files.map((f: any) => f.storage_path));
-    await admin.from("events").delete().eq("id", a);
-    return edit({ text: `🗑 Видалено: <b>${esc(ev.title)}</b>`, keyboard: rows([{ text: "🗂 До списку", callback_data: "l:0" }, ...MENU_BTN]) });
+    try {
+      const r = await trashEvent(admin, editWs, a, profile.id);
+      return edit({ text: `🗑 У кошику: <b>${esc(r.title)}</b>\nВідновити можна протягом ${TRASH_DAYS} днів.`, keyboard: rows([{ text: "↩ Відновити", callback_data: `trr:${a}` }, { text: "🗑 Кошик", callback_data: "m:trash" }], [{ text: "🗂 До списку", callback_data: "l:0" }, ...MENU_BTN]) });
+    } catch (e: any) {
+      const msg = e?.message === TRASH_SQL_HINT ? esc(TRASH_SQL_HINT) : e?.message === "Захід не знайдено" ? "Захід уже видалено." : `Не вдалося: ${esc(e?.message ?? "")}`;
+      return edit({ text: msg, keyboard: rows(MENU_BTN) });
+    }
+  }
+  if (kind === "tr" || kind === "trr") {
+    const editWs = await getEditableWorkspace(admin, profile);
+    if (!editWs) return edit({ text: "Немає прав відновлювати.", keyboard: rows(MENU_BTN) });
+    let trashId = a;
+    if (kind === "trr") {
+      const { data: t } = await admin.from("event_trash").select("id").eq("event_id", a).eq("workspace_id", editWs).maybeSingle();
+      if (!t) return edit({ text: "Цього заходу вже нема в кошику.", keyboard: rows([{ text: "🗑 Кошик", callback_data: "m:trash" }], MENU_BTN) });
+      trashId = t.id;
+    }
+    try {
+      const r = await restoreEvent(admin, editWs, trashId, profile.id, admin);
+      const v = await renderEvent(admin, editWs, r.eventId);
+      return edit(v ?? { text: `↩ Відновлено: <b>${esc(r.title)}</b>`, keyboard: rows(MENU_BTN) });
+    } catch (e: any) {
+      return edit({ text: `Не вдалося відновити: ${esc(e?.message ?? "")}`, keyboard: rows([{ text: "🗑 Кошик", callback_data: "m:trash" }], MENU_BTN) });
+    }
   }
   if (kind === "s") {
     const editWs = await getEditableWorkspace(admin, profile);
