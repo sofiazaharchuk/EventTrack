@@ -10,6 +10,7 @@ import { getCtx } from "@/lib/workspace";
 import { scheduleReminders } from "@/lib/reminders";
 import { zonedToIso } from "@/lib/time";
 import { safeUrl } from "@/lib/types";
+import { sendMessage } from "@/lib/telegram";
 
 const s = (fd: FormData, k: string) => {
   const v = String(fd.get(k) ?? "").trim();
@@ -288,6 +289,62 @@ export async function cancelInvite(fd: FormData) {
   if (!isOwner) throw new Error("Лише власник");
   await supabase.from("workspace_invites").delete().eq("id", String(fd.get("id")));
   revalidatePath("/settings");
+}
+
+// ---------- Пароль і вхід через Google ----------
+const appOrigin = async () => {
+  if (process.env.NEXT_PUBLIC_APP_URL) return process.env.NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
+  const host = (await headers()).get("host") ?? "localhost:3000";
+  return `${/^(localhost|127\.)/.test(host) ? "http" : "https"}://${host}`;
+};
+const resetHits = new Map<string, number>(); // захист від спаму: 1 запит/хв на пошту
+
+/** «Забув пароль»: посилання для скидання надсилається в Telegram, підключений до акаунта (листи не потрібні). */
+export async function requestPasswordReset(fd: FormData) {
+  const email = String(fd.get("email") ?? "").trim().toLowerCase();
+  if (!/^\S+@\S+\.\S+$/.test(email)) redirect("/login?mode=reset&error=email");
+  if (Date.now() - (resetHits.get(email) ?? 0) > 60_000) {
+    resetHits.set(email, Date.now());
+    try {
+      const admin = createAdmin();
+      const { data: prof } = await admin.from("profiles").select("telegram_chat_id").ilike("email", email.replace(/[%_\\]/g, "\\$&")).maybeSingle();
+      if (prof?.telegram_chat_id) {
+        const { data, error } = await admin.auth.admin.generateLink({ type: "recovery", email });
+        const token = data?.properties?.hashed_token;
+        if (!error && token) {
+          const link = `${await appOrigin()}/auth/reset?token_hash=${encodeURIComponent(token)}`;
+          await sendMessage(
+            prof.telegram_chat_id,
+            `🔐 <b>Скидання пароля EventLog</b>\nВідкрий це посилання в браузері (діє недовго, один раз):\n<code>${link}</code>\n\nЯкщо це не ти — просто ігноруй повідомлення.`,
+          );
+        }
+      }
+    } catch (e) {
+      console.error("requestPasswordReset:", e);
+    }
+  }
+  // відповідь однакова завжди — не розкриваємо, чи існує акаунт
+  redirect("/login?info=reset");
+}
+
+export async function changePassword(fd: FormData) {
+  const { supabase } = await getCtx();
+  const pw = String(fd.get("password") ?? "");
+  if (pw.length < 8) redirect("/settings?pw=short#password");
+  if (pw !== String(fd.get("password2") ?? "")) redirect("/settings?pw=mismatch#password");
+  const { error } = await supabase.auth.updateUser({ password: pw });
+  if (error) redirect(`/settings?pw=err&msg=${encodeURIComponent(error.message)}#password`);
+  redirect("/settings?pw=ok#password");
+}
+
+export async function signInGoogle() {
+  const supabase = await createClient();
+  const { data, error } = await supabase.auth.signInWithOAuth({
+    provider: "google",
+    options: { redirectTo: `${await appOrigin()}/auth/callback` },
+  });
+  if (error || !data?.url) redirect(`/login?error=google&msg=${encodeURIComponent(error?.message ?? "")}`);
+  redirect(data.url);
 }
 
 // ---------- Telegram / Календар ----------

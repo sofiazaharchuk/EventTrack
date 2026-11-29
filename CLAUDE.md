@@ -49,6 +49,13 @@ npm run typecheck
 ## Пошук заходів у боті
 `searchEventsAi()` в `ai.ts` (Gemini + `google_search` grounding, або Claude `web_search`) повертає `Found[]`; `runSearch`/`foundToDraft` у `handler.ts`. Стан «чекаю запит» і результати лежать у `tg_drafts` (`_awaiting`, `_results`). Вибраний варіант іде через звичайну чернетку з підтвердженням (статус `idea`). Порядок: Gemini + Google Search grounding → (при 429/помилці, відкладається на 30 хв) `websearch.ts` (Tavily якщо є ключ, інакше DuckDuckGo HTML) + звичайний виклик Gemini, що структурує результати; URL лише з наведеного списку. Безкоштовний grounding має жорсткі ліміти — це очікувано. Дані з інтернету — недовірені: лише http(s)-посилання, текст екранується `esc()`, дати/посилання не вигадувати (`null`).
 
+## Нагадування, підписки, пароль, Google
+- `sendDueReminders()` (`lib/reminders.ts`) викликають і `scripts/poll.ts` (щохвилини, локально), і `/api/cron/reminders` (прод). Запис «забирається» через `sent_at`, тож дублів нема.
+- Підписки: таблиця `search_subscriptions` (`supabase/subscriptions.sql`), `bot/digest.ts` (`runDigests`, `sendDigestFor`, лише 8:00–21:00 за `APP_TIMEZONE`, без повторів через `seen_urls`), UI у `handler.ts` (`subsView`, `addSubscription`, callbacks `sb/st/sr/sn/sd`), показ результатів — `bot/results.ts`. Якщо таблиці нема — бот підказує виконати SQL, а не падає.
+- Стан очікування тексту: `setAwaiting/getAwaiting` (`search` | `sub`), БД + пам'ять процесу.
+- Скидання пароля: `requestPasswordReset` (генерує recovery-токен через admin і шле посилання **лише в підключений Telegram**; відповідь завжди однакова) → `/auth/reset` (`verifyOtp`) → `/settings#password` (`changePassword`). Листи не використовуються.
+- Google: `signInGoogle` (Supabase OAuth) → `/auth/callback`. Налаштування провайдера — у README, розділ 12.
+
 ## Кросплатформність (Windows / macOS / Linux)
 - Скрипти — лише через `npm run`, без `cp`/`rm`/bash; для файлових операцій у скриптах — Node (`scripts/init-env.mjs`). Node ≥ 20.6 (`engines`, `.nvmrc`).
 - Переноси рядків — LF (`.gitattributes`, `.editorconfig`). Імпорти — точно за регістром файлів (Linux чутливий до регістру).

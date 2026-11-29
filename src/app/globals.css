@@ -300,3 +300,9 @@ tr:last-child td { border-bottom: 0; }
 .pastrow .acts form { margin: 0; }
 .stale { border-color: #f5cf65; }
 @media (max-width: 800px) { .pastrow .acts { padding-left: 0; margin-top: 4px; } }
+
+/* вхід: розділювач і кнопка Google */
+.or { display: flex; align-items: center; gap: 10px; margin: 14px 0; }
+.or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.btn.google { background: var(--card); }
+.notice { background: var(--brand-soft); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }

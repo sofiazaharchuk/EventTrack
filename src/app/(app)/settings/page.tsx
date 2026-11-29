@@ -1,10 +1,19 @@
 import { getCtx } from "@/lib/workspace";
 import {
   cancelInvite, createTopic, createWorkspace, deleteTopic, genTelegramCode, inviteMember,
-  regenCalendarToken, removeMember, unlinkTelegram,
+  changePassword, regenCalendarToken, removeMember, unlinkTelegram,
 } from "../../actions";
 
-export default async function Settings() {
+const PW_MSG: Record<string, [string, boolean]> = {
+  ok: ["✅ Пароль змінено.", true],
+  reset: ["🔐 Скидання підтверджено — задай новий пароль нижче.", true],
+  short: ["Пароль має містити щонайменше 8 символів.", false],
+  mismatch: ["Паролі не збігаються.", false],
+  err: ["Не вдалося змінити пароль.", false],
+};
+
+export default async function Settings({ searchParams }: { searchParams: Promise<{ pw?: string; msg?: string }> }) {
+  const sp = await searchParams;
   const { supabase, user, workspace, isOwner, canEdit } = await getCtx();
   const app = (process.env.NEXT_PUBLIC_APP_URL ?? "").replace(/\/$/, "");
   const bot = process.env.TELEGRAM_BOT_USERNAME;
@@ -44,6 +53,21 @@ export default async function Settings() {
             <button className="btn primary">Підключити Telegram</button>
           </form>
         )}
+      </section>
+
+      <section className="card" id="password">
+        <h2>🔐 Пароль</h2>
+        {sp.pw && PW_MSG[sp.pw] && (
+          <div className={PW_MSG[sp.pw][1] ? "notice small" : "small"} style={PW_MSG[sp.pw][1] ? undefined : { color: "var(--danger)" }}>
+            {PW_MSG[sp.pw][0]}{sp.msg && <span className="muted"> {sp.msg}</span>}
+          </div>
+        )}
+        <form action={changePassword} className="grid g3" style={{ marginTop: 10 }}>
+          <input name="password" type="password" required minLength={8} placeholder="Новий пароль (від 8 символів)" autoComplete="new-password" />
+          <input name="password2" type="password" required minLength={8} placeholder="Повтори пароль" autoComplete="new-password" />
+          <button className="btn primary">Зберегти пароль</button>
+        </form>
+        <p className="small muted" style={{ marginTop: 8 }}>Забула пароль? На сторінці входу натисни «Забув пароль?» — посилання прийде в Telegram-бот (його треба підключити заздалегідь).</p>
       </section>
 
       <section className="card">

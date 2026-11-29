@@ -6,6 +6,9 @@ export async function GET(req: Request) {
   const code = url.searchParams.get("code");
   const origin = process.env.NEXT_PUBLIC_APP_URL || url.origin;
 
+  const oauthErr = url.searchParams.get("error_description");
+  if (oauthErr) return NextResponse.redirect(`${origin}/login?error=google&msg=${encodeURIComponent(oauthErr)}`);
+
   if (code) {
     const supabase = await createClient();
     const { error } = await supabase.auth.exchangeCodeForSession(code);

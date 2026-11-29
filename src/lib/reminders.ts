@@ -1,4 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { esc, sendMessage } from "./telegram";
+import { fmtDateTime } from "./time";
 
 type Ev = {
   id: string;
@@ -42,4 +44,54 @@ export async function scheduleReminders(admin: SupabaseClient, ev: Ev) {
   if (rows.length) {
     await admin.from("reminders").upsert(rows, { onConflict: "event_id,kind,remind_at", ignoreDuplicates: true });
   }
+}
+
+const TEXT: Record<string, (t: string, when: string) => string> = {
+  day_before: (t, w) => `📅 Завтра: <b>${t}</b>\n${w}`,
+  hour_before: (t, w) => `⏰ Через годину: <b>${t}</b>\n${w}`,
+  deadline: (t) => `⚠️ Завтра дедлайн реєстрації: <b>${t}</b>`,
+  followup: (t) => `📎 Як минув захід «<b>${t}</b>»? Додай сертифікат, результат чи матеріали.`,
+};
+
+/**
+ * Надсилає нагадування, час яких настав. Викликається і з cron (прод), і з локального бота (polling) —
+ * «забирання» запису (sent_at) гарантує, що двічі нічого не піде.
+ */
+export async function sendDueReminders(admin: SupabaseClient): Promise<{ processed: number; sent: number }> {
+  const { data: due } = await admin
+    .from("reminders")
+    .select("id, kind, event_id, events(id, title, starts_at, status, workspace_id)")
+    .is("sent_at", null)
+    .lte("remind_at", new Date().toISOString())
+    .limit(100);
+
+  let sent = 0;
+  for (const r of (due ?? []) as any[]) {
+    const { data: claimed } = await admin.from("reminders").update({ sent_at: new Date().toISOString() }).eq("id", r.id).is("sent_at", null).select("id");
+    if (!claimed?.length) continue;
+
+    const ev = r.events;
+    if (!ev || ev.status === "cancelled" || ev.status === "missed") continue;
+
+    const { data: members } = await admin.from("workspace_members").select("profiles(telegram_chat_id)").eq("workspace_id", ev.workspace_id);
+    const chats = [...new Set((members ?? []).map((m: any) => m.profiles?.telegram_chat_id).filter(Boolean))] as number[];
+    const text = TEXT[r.kind]?.(esc(ev.title), fmtDateTime(ev.starts_at)) ?? esc(ev.title);
+    const base = (process.env.NEXT_PUBLIC_APP_URL ?? "").replace(/\/$/, "");
+    // посилання на сайт додаємо лише для https (Telegram не відкриває localhost)
+    const link = /^https:\/\//.test(base) ? `\n${base}/events/${ev.id}` : "";
+    // після заходу — одразу кнопки відмітки результату
+    const kb = r.kind === "followup"
+      ? [[{ text: "✅ Завершено", callback_data: `s:${ev.id}:completed` }, { text: "⏭ Пропустила", callback_data: `s:${ev.id}:missed` }], [{ text: "📄 Відкрити", callback_data: `e:${ev.id}` }]]
+      : [[{ text: "📄 Відкрити", callback_data: `e:${ev.id}` }]];
+
+    for (const chat of chats) {
+      try {
+        await sendMessage(chat, `${text}${link}`, kb as any);
+        sent++;
+      } catch (e: any) {
+        console.error("[reminders] не вдалося надіслати", chat, e?.message);
+      }
+    }
+  }
+  return { processed: due?.length ?? 0, sent };
 }
