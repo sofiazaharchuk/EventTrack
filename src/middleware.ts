@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { supaUrl, supaKey } from "@/lib/supabase/env";
 
 // Сторінки без входу: логін, callback, вебхук бота, ICS-підписка (секретний токен), cron (Bearer).
 const PUBLIC_PREFIXES = ["/login", "/auth", "/api/telegram", "/api/calendar", "/api/cron"];
@@ -7,9 +8,17 @@ const PUBLIC_PREFIXES = ["/login", "/auth", "/api/telegram", "/api/calendar", "/
 export async function middleware(req: NextRequest) {
   let res = NextResponse.next({ request: req });
 
+  let url: string, anon: string;
+  try {
+    url = supaUrl(process.env.NEXT_PUBLIC_SUPABASE_URL);
+    anon = supaKey(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY, "NEXT_PUBLIC_SUPABASE_ANON_KEY");
+  } catch (e: any) {
+    // Зрозуміла діагностика замість «MIDDLEWARE_INVOCATION_FAILED» (самі значення не показуємо)
+    return new NextResponse("Помилка налаштування: " + (e?.message ?? e), { status: 500, headers: { "content-type": "text/plain; charset=utf-8" } });
+  }
   const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    url,
+    anon,
     {
       cookies: {
         getAll: () => req.cookies.getAll(),
