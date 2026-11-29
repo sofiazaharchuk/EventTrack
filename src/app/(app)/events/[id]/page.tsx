@@ -1,0 +1,256 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { getCtx } from "@/lib/workspace";
+import { EVENT_TYPES, FILE_KINDS, LINK_KINDS, MY_ROLES, type EventRow, type TopicLite } from "@/lib/types";
+import { fmtDateTime } from "@/lib/time";
+import { googleCalendarUrl } from "@/lib/ics";
+import { addLink, deleteEvent, setEventStatus, deleteFile, deleteLink, uploadFile } from "../../../actions";
+import { EventForm } from "@/components/EventForm";
+import { ConfirmButton } from "@/components/ConfirmButton";
+import { ExtLink, StatusBadge, TopicChip, Empty } from "@/components/ui";
+
+const TABS = [
+  ["overview", "Огляд"],
+  ["certs", "Сертифікати"],
+  ["files", "Матеріали"],
+  ["links", "Посилання"],
+  ["history", "Історія"],
+  ["edit", "Редагувати"],
+] as const;
+
+export default async function EventPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ tab?: string }>;
+}) {
+  const { id } = await params;
+  const tab = (await searchParams).tab ?? "overview";
+  const { supabase, workspace, canEdit } = await getCtx();
+
+  const { data } = await supabase
+    .from("events")
+    .select("*, event_topics(topics(id,name,color)), event_files(*), event_links(*)")
+    .eq("id", id)
+    .eq("workspace_id", workspace.id)
+    .maybeSingle();
+  if (!data) notFound();
+
+  const ev = data as any;
+  const topics = (ev.event_topics ?? []).map((x: any) => x.topics).filter(Boolean) as TopicLite[];
+  const files: any[] = ev.event_files ?? [];
+  const links: any[] = ev.event_links ?? [];
+  let updates: any[] = [];
+  if (tab === "history") {
+    const { data: u } = await supabase
+      .from("event_updates")
+      .select("id,source,summary,created_at")
+      .eq("event_id", id)
+      .order("created_at", { ascending: false })
+      .limit(50);
+    updates = u ?? [];
+  }
+
+  // підписані посилання на файли (годину)
+  const signed = new Map<string, string>();
+  if (files.length && (tab === "certs" || tab === "files")) {
+    const { data: s } = await supabase.storage.from("event-files").createSignedUrls(files.map((f) => f.storage_path), 3600);
+    s?.forEach((x, i) => x.signedUrl && signed.set(files[i].id, x.signedUrl));
+  }
+  const certs = files.filter((f) => f.kind === "certificate");
+  const others = files.filter((f) => f.kind !== "certificate");
+  const gcal = googleCalendarUrl(ev);
+
+  const FileList = ({ list }: { list: any[] }) =>
+    list.length ? (
+      <table>
+        <tbody>
+          {list.map((f) => (
+            <tr key={f.id}>
+              <td>
+                {signed.get(f.id) ? <a href={signed.get(f.id)} target="_blank" rel="noopener noreferrer">{f.file_name}</a> : f.file_name}
+                <div className="small muted">{FILE_KINDS[f.kind]} · {Math.round((f.size ?? 0) / 1024)} КБ</div>
+              </td>
+              <td style={{ textAlign: "right" }}>
+                {canEdit && (
+                  <form action={deleteFile}>
+                    <input type="hidden" name="id" value={f.id} /><input type="hidden" name="event_id" value={id} />
+                    <button className="btn sm danger">Видалити</button>
+                  </form>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    ) : (
+      <Empty>Поки порожньо</Empty>
+    );
+
+  const UploadForm = ({ kinds }: { kinds: string[] }) =>
+    canEdit ? (
+      <form action={uploadFile} className="row noprint" style={{ marginTop: 12 }}>
+        <input type="hidden" name="event_id" value={id} />
+        <select name="kind" style={{ width: "auto" }}>{kinds.map((k) => <option key={k} value={k}>{FILE_KINDS[k]}</option>)}</select>
+        <input type="file" name="files" multiple required style={{ width: "auto" }} />
+        <button className="btn primary">Завантажити</button>
+      </form>
+    ) : null;
+
+  return (
+    <>
+      <div className="row between">
+        <div>
+          <h1>{ev.title}</h1>
+          <div className="row small muted">
+            <StatusBadge status={ev.status} />
+            <span>{EVENT_TYPES[ev.type]}</span><span>· {MY_ROLES[ev.my_role]}</span>
+            {topics.map((t) => <TopicChip key={t.id} t={t} />)}
+          </div>
+        </div>
+        <div className="row noprint">
+          {canEdit && ev.status !== "completed" && (
+            <form action={setEventStatus}>
+              <input type="hidden" name="id" value={id} /><input type="hidden" name="status" value="completed" />
+              <button className="btn primary done">✅ Позначити завершеним</button>
+            </form>
+          )}
+          {canEdit && ev.status === "completed" && (
+            <form action={setEventStatus}>
+              <input type="hidden" name="id" value={id} /><input type="hidden" name="status" value="registered" />
+              <button className="btn" title="Повернути статус «Зареєстровано»">↩ Ще не завершено</button>
+            </form>
+          )}
+          {canEdit && ["idea", "registered"].includes(ev.status) && (
+            <form action={setEventStatus}>
+              <input type="hidden" name="id" value={id} /><input type="hidden" name="status" value="attended" />
+              <button className="btn">🎟 Відвідано</button>
+            </form>
+          )}
+          {canEdit && (
+            <form action={deleteEvent}>
+              <input type="hidden" name="id" value={id} />
+              <ConfirmButton className="btn danger" message="Видалити захід разом із файлами? Це незворотно.">🗑 Видалити</ConfirmButton>
+            </form>
+          )}
+          {gcal ? (
+            <a className="btn primary" href={gcal} target="_blank" rel="noopener noreferrer">📆 Додати в Google Calendar</a>
+          ) : (
+            <span className="small muted">Вкажи дату початку, щоб додати в календар</span>
+          )}
+        </div>
+      </div>
+
+      <nav className="tabs" style={{ marginTop: 16 }}>
+        {TABS.filter(([k]) => k !== "edit" || canEdit).map(([k, label]) => (
+          <Link key={k} href={`?tab=${k}`} className={tab === k ? "on" : ""}>
+            {label}
+            {k === "certs" && certs.length ? ` (${certs.length})` : ""}
+            {k === "files" && others.length ? ` (${others.length})` : ""}
+            {k === "links" && links.length ? ` (${links.length})` : ""}
+          </Link>
+        ))}
+      </nav>
+
+      {tab === "overview" && (
+        <>
+          <div className="card grid g2">
+            <div><div className="muted small">Початок</div>{fmtDateTime(ev.starts_at)}</div>
+            <div><div className="muted small">Завершення</div>{fmtDateTime(ev.ends_at)}</div>
+            <div><div className="muted small">Місце</div>{ev.is_online ? "Онлайн" : ev.location ?? "—"}</div>
+            <div><div className="muted small">Години</div>{ev.hours ?? "—"}</div>
+            <div><div className="muted small">Результат</div>{ev.result ?? "—"}</div>
+            {ev.registration_deadline && <div><div className="muted small">Дедлайн реєстрації</div>{fmtDateTime(ev.registration_deadline)}</div>}
+          </div>
+          {ev.description && <div className="card"><h2>Опис</h2><div style={{ whiteSpace: "pre-wrap" }}>{ev.description}</div></div>}
+          <div className="card">
+            <h2>Швидкі посилання</h2>
+            <div className="row">
+              <ExtLink href={ev.url}>🌐 Сторінка заходу</ExtLink>
+              <ExtLink href={ev.registration_url}>📝 Реєстрація</ExtLink>
+              <ExtLink href={ev.drive_url}>📁 Диск (матеріали/фото)</ExtLink>
+              <ExtLink href={ev.published_url}>🏛 Де опубліковано</ExtLink>
+              {!ev.url && !ev.registration_url && !ev.drive_url && !ev.published_url && <span className="muted small">Не додано</span>}
+            </div>
+          </div>
+          {ev.notes && <div className="card"><h2>Нотатки</h2><div style={{ whiteSpace: "pre-wrap" }}>{ev.notes}</div></div>}
+        </>
+      )}
+
+      {tab === "certs" && (
+        <div className="card"><h2>🎓 Сертифікати</h2><FileList list={certs} /><UploadForm kinds={["certificate"]} /></div>
+      )}
+
+      {tab === "files" && (
+        <div className="card"><h2>📂 Презентації, фото, матеріали</h2><FileList list={others} /><UploadForm kinds={["presentation", "material", "photo", "other"]} /></div>
+      )}
+
+      {tab === "links" && (
+        <div className="card">
+          <h2>🔗 Посилання</h2>
+          {links.length ? (
+            <table>
+              <tbody>
+                {links.map((l) => (
+                  <tr key={l.id}>
+                    <td><ExtLink href={l.url}>{l.title || l.url}</ExtLink><div className="small muted">{LINK_KINDS[l.kind]}</div></td>
+                    <td style={{ textAlign: "right" }}>
+                      {canEdit && (
+                        <form action={deleteLink}>
+                          <input type="hidden" name="id" value={l.id} /><input type="hidden" name="event_id" value={id} />
+                          <button className="btn sm danger">✕</button>
+                        </form>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : <Empty>Додаткових посилань немає</Empty>}
+          {canEdit && (
+            <form action={addLink} className="grid g3 noprint" style={{ marginTop: 12 }}>
+              <input type="hidden" name="event_id" value={id} />
+              <select name="kind">{Object.entries(LINK_KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+              <input name="title" placeholder="Підпис (необов'язково)" />
+              <input name="url" type="url" required placeholder="https://…" />
+              <button className="btn primary">Додати</button>
+            </form>
+          )}
+        </div>
+      )}
+
+      {tab === "history" && (
+        <div className="card">
+          <h2>🕘 Історія змін</h2>
+          {updates.length ? (
+            <table><tbody>
+              {updates.map((u) => (
+                <tr key={u.id}>
+                  <td className="small muted" style={{ whiteSpace: "nowrap" }}>{fmtDateTime(u.created_at, true)}</td>
+                  <td>{u.source === "telegram" ? "🤖 " : "🖥 "}{u.summary}</td>
+                </tr>
+              ))}
+            </tbody></table>
+          ) : <Empty>Записів немає</Empty>}
+        </div>
+      )}
+
+      {tab === "edit" && canEdit && (
+        <>
+          <EventFormLoader ev={ev} workspaceId={workspace.id} topics={topics} />
+          <form action={deleteEvent} style={{ marginTop: 16 }}>
+            <input type="hidden" name="id" value={id} />
+            <ConfirmButton className="btn danger" message="Видалити захід разом із файлами? Це незворотно.">🗑 Видалити захід разом із файлами</ConfirmButton>
+          </form>
+        </>
+      )}
+    </>
+  );
+}
+
+async function EventFormLoader({ ev, workspaceId, topics }: { ev: EventRow; workspaceId: string; topics: TopicLite[] }) {
+  const { supabase } = await getCtx();
+  const { data: all } = await supabase.from("topics").select("id,name,color").eq("workspace_id", workspaceId).order("name");
+  return <EventForm event={ev} topics={all ?? []} selected={topics.map((t) => t.id)} />;
+}

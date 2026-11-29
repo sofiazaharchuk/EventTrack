@@ -1,0 +1,62 @@
+// Локальний запуск бота БЕЗ ngrok/webhook: бот сам опитує Telegram (long polling).
+// Запуск: npm run bot   (тримай запущеним поруч із npm run dev)
+import { handleUpdate } from "../src/lib/bot/handler";
+import { setupBot } from "../src/lib/bot/setup";
+
+const token = process.env.TELEGRAM_BOT_TOKEN;
+if (!token) {
+  console.error("Немає TELEGRAM_BOT_TOKEN у .env.local");
+  process.exit(1);
+}
+const api = `https://api.telegram.org/bot${token}`;
+const post = (method: string, body: unknown) =>
+  fetch(`${api}/${method}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function main() {
+  // polling і webhook несумісні — вимикаємо webhook, якщо він був
+  await post("deleteWebhook", { drop_pending_updates: false });
+  await setupBot();
+
+  const me: any = await (await post("getMe", {})).json();
+  console.log(`🤖 Бот @${me.result?.username} запущено. Пиши йому в Telegram. Зупинити: Ctrl+C`);
+  console.log("Версія коду: v6 (діагностика). Нижче — журнал: ← отримано, ✓ оброблено.");
+
+  let offset = 0;
+  for (;;) {
+    try {
+      const res = await post("getUpdates", { offset, timeout: 30, allowed_updates: ["message", "callback_query"] });
+      const json: any = await res.json();
+      if (!json.ok) {
+        console.error("getUpdates:", json.description);
+        await sleep(3000);
+        continue;
+      }
+      for (const u of json.result) {
+        offset = u.update_id + 1;
+        try {
+          const what = u.message ? (u.message.text ? `текст «${String(u.message.text).slice(0, 50)}»` : "файл/фото") : u.callback_query ? `кнопка ${u.callback_query.data}` : "інше";
+          console.log(`← ${what}`);
+          const t0 = Date.now();
+          await Promise.race([
+            handleUpdate(u),
+            sleep(150_000).then(() => {
+              throw new Error("обробка зайняла понад 150 с — пропускаю, щоб бот не завис");
+            }),
+          ]);
+          console.log(`✓ оброблено за ${((Date.now() - t0) / 1000).toFixed(1)} с`);
+        } catch (e) {
+          console.error("update failed:", e);
+        }
+      }
+    } catch (e) {
+      console.error("polling error:", (e as Error).message);
+      await sleep(3000);
+    }
+  }
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

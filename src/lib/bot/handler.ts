@@ -1,0 +1,699 @@
+import { createAdmin } from "../supabase/admin";
+import { parseMessage, diagnoseAi, DraftSchema, type Draft } from "../ai";
+import { applyDraft } from "./apply";
+import { fmtDateTime, currentYm, monthBounds, addDays, ymd, zonedToIso } from "../time";
+import { EVENT_TYPES, STATUSES, MY_ROLES, FILE_KINDS, LINK_KINDS, safeUrl } from "../types";
+import { extractUrls, fetchPage } from "../web";
+import { summarize } from "../queries";
+import { googleCalendarUrl } from "../ics";
+import { answerCallback, downloadFile, editMessage, esc, sendMessage, typing, type Keyboard } from "../telegram";
+
+type DB = ReturnType<typeof createAdmin>;
+type Profile = { id: string; default_workspace_id: string | null };
+type View = { text: string; keyboard: Keyboard };
+
+const MAX_FILE = 20 * 1024 * 1024;
+
+/** Жорсткий ліміт часу: користувач завжди отримає відповідь, а не тишу. */
+function withDeadline<T>(p: Promise<T>, ms: number, msg: string): Promise<T> {
+  let t: ReturnType<typeof setTimeout>;
+  return Promise.race([p, new Promise<never>((_, rej) => { t = setTimeout(() => rej(new Error(msg)), ms); })]).finally(() => clearTimeout(t));
+}
+const APP = () => (process.env.NEXT_PUBLIC_APP_URL ?? "").replace(/\/$/, "");
+// Telegram приймає url-кнопки лише з https (localhost відхиляється)
+const siteBtn = (text: string, path: string) => (APP().startsWith("https://") ? [{ text, url: `${APP()}${path}` }] : []);
+const rows = (...r: any[][]) => r.filter((x) => x.length) as Keyboard;
+const trunc = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
+const MENU_BTN = [{ text: "🏠 Меню", callback_data: "m:menu" }];
+const ICON: Record<string, string> = { idea: "💡", registered: "📝", attended: "✅", completed: "🎓", cancelled: "❌", missed: "⏭" };
+
+// ---------- постійна клавіатура внизу чату ----------
+const BTN = {
+  add: "➕ Додати захід",
+  week: "📅 Найближчі",
+  list: "🗂 Мої заходи",
+  report: "📊 Звіт",
+  site: "🌐 Сайт",
+  help: "❓ Допомога",
+};
+const BTN_TO_CMD: Record<string, string> = {
+  [BTN.add]: "/add", [BTN.week]: "/week", [BTN.list]: "/list",
+  [BTN.report]: "/report", [BTN.site]: "/site", [BTN.help]: "/help",
+};
+const MAIN_KEYBOARD = {
+  keyboard: [[{ text: BTN.add }], [{ text: BTN.week }, { text: BTN.list }], [{ text: BTN.report }, { text: BTN.site }, { text: BTN.help }]],
+  resize_keyboard: true,
+  is_persistent: true,
+  input_field_placeholder: "Надішли захід, посилання чи файл…",
+};
+
+const HELP_ADD =
+  "➕ <b>Як додати захід</b>\n\nПросто надішли мені будь-що:\n" +
+  "• текст: «Зареєструвалась на BSides Kyiv 14 грудня о 18:00»\n" +
+  "• посилання на курс чи подію\n" +
+  "• фото афіші або скріншот\n" +
+  "• PDF чи фото сертифіката\n\n" +
+  "Я покажу чернетку, ти натискаєш ✅ — і захід з'являється на сайті.\n\n" +
+  "<b>Дописати до наявного заходу:</b> 🗂 Мої заходи → обери захід → «✏️ Дописати інформацію».";
+
+const menuView = (wsName?: string): View => ({
+  text: `🏠 <b>Головне меню</b>${wsName ? `\n👥 Простір: <b>${esc(wsName)}</b>` : ""}\nОбери розділ або просто надішли мені захід.`,
+  keyboard: rows(
+    [{ text: "📅 Найближчі", callback_data: "m:week" }, { text: "🗂 Мої заходи", callback_data: "l:0" }],
+    [{ text: "🏷 За темами", callback_data: "m:topics" }, { text: "📊 Звіти", callback_data: "m:report" }],
+    [{ text: "➕ Як додати", callback_data: "m:add" }, { text: "👥 Простір", callback_data: "m:space" }],
+    [{ text: "❓ Допомога", callback_data: "m:help" }],
+    siteBtn("🌐 Відкрити сайт", "/"),
+  ),
+});
+
+// ---------- профіль і простір ----------
+async function getProfile(admin: DB, chatId: number): Promise<Profile | null> {
+  const { data } = await admin.from("profiles").select("id, default_workspace_id").eq("telegram_chat_id", chatId).maybeSingle();
+  return data;
+}
+
+async function memberships(admin: DB, p: Profile) {
+  const { data } = await admin.from("workspace_members").select("workspace_id, role").eq("user_id", p.id);
+  return data ?? [];
+}
+
+/** Простір для перегляду (будь-яка роль). */
+async function getWorkspace(admin: DB, p: Profile): Promise<string | null> {
+  const rows_ = await memberships(admin, p);
+  return rows_.find((m: any) => m.workspace_id === p.default_workspace_id)?.workspace_id ?? rows_[0]?.workspace_id ?? null;
+}
+
+/** Простір, де можна редагувати. */
+async function getEditableWorkspace(admin: DB, p: Profile): Promise<string | null> {
+  const rows_ = (await memberships(admin, p)).filter((m: any) => m.role !== "viewer");
+  return rows_.find((m: any) => m.workspace_id === p.default_workspace_id)?.workspace_id ?? rows_[0]?.workspace_id ?? null;
+}
+
+async function wsName(admin: DB, id: string | null): Promise<string | undefined> {
+  if (!id) return undefined;
+  const { data } = await admin.from("workspaces").select("name").eq("id", id).maybeSingle();
+  return data?.name;
+}
+
+/** Вибір простору, в якому працює бот (зберігається в профілі). */
+async function spaceView(admin: DB, p: Profile): Promise<View> {
+  const ms = await memberships(admin, p);
+  const cur = await getWorkspace(admin, p);
+  const { data: ws } = await admin.from("workspaces").select("id,name").in("id", ms.map((m: any) => m.workspace_id));
+  const role = (id: string) => ms.find((m: any) => m.workspace_id === id)?.role;
+  const RL: Record<string, string> = { owner: "власник", editor: "редактор", viewer: "перегляд" };
+  const list = (ws ?? []).map((w: any) => [{
+    text: `${w.id === cur ? "✅ " : ""}${trunc(w.name, 30)} · ${RL[role(w.id)] ?? role(w.id)}`,
+    callback_data: `w:${w.id}`,
+  }]);
+  return {
+    text: "👥 <b>Простір</b>\nЗаходи додаються й показуються в обраному просторі. Інші користувачі бачать лише ті простори, до яких їх запросили.",
+    keyboard: rows(...list, MENU_BTN),
+  };
+}
+
+const notLinked = (chatId: number) =>
+  sendMessage(
+    chatId,
+    "👋 Привіт! Щоб почати, зв'яжи мене з сайтом:\n\n" +
+      "1. Відкрий сайт → <b>Налаштування → Telegram</b> → «Підключити Telegram»\n" +
+      "2. Натисни «Відкрити бота» <i>або</i> надішли мені код командою <code>/link КОД</code>",
+  );
+
+// ---------- точка входу ----------
+export async function handleUpdate(update: any) {
+  const admin = createAdmin();
+
+  // захист від повторів
+  if (typeof update.update_id === "number") {
+    const { error } = await admin.from("tg_seen").insert({ update_id: update.update_id });
+    // 23505 — це повтор (вже оброблено). Інші помилки не повинні мовчки "ковтати" повідомлення
+    if (error?.code === "23505") return;
+    if (error) console.error("tg_seen insert failed:", error.message);
+    if (update.update_id % 50 === 0) {
+      await admin.from("tg_seen").delete().lt("seen_at", new Date(Date.now() - 7 * 86400_000).toISOString());
+    }
+  }
+
+  try {
+    if (update.callback_query) return await handleCallback(admin, update.callback_query);
+    if (update.message) return await handleMessage(admin, update.message);
+  } catch (e: any) {
+    // користувач має побачити помилку в чаті, а не мовчання
+    console.error("handler error:", e);
+    const chatId = update.message?.chat?.id ?? update.callback_query?.message?.chat?.id;
+    if (chatId) await sendMessage(chatId, `⚠️ Щось пішло не так:\n<code>${esc(String(e?.message ?? e).slice(0, 300))}</code>\nСпробуй ще раз.`);
+  }
+}
+
+async function handleMessage(admin: DB, m: any) {
+  if (m.chat?.type !== "private") return;
+  const chatId: number = m.chat.id;
+  const text: string = (m.text ?? m.caption ?? "").trim();
+
+  // прив'язка акаунта: /start КОД, /link КОД або просто код
+  const code =
+    text.match(/^\/start\s+([a-f0-9]{16})$/i)?.[1] ?? text.match(/^\/link\s+([a-f0-9]{16})$/i)?.[1] ?? text.match(/^([a-f0-9]{16})$/i)?.[1];
+  if (code) return linkAccount(admin, chatId, code.toLowerCase());
+
+  const profile = await getProfile(admin, chatId);
+  if (!profile) return notLinked(chatId);
+
+  const cmd = BTN_TO_CMD[text];
+  if (cmd) return handleCommand(admin, chatId, profile, cmd);
+  if (text.startsWith("/")) return handleCommand(admin, chatId, profile, text);
+
+  return handleContent(admin, chatId, profile, m, text);
+}
+
+// ---------- розбір повідомлення ШІ ----------
+async function handleContent(admin: DB, chatId: number, profile: Profile, m: any, text: string) {
+  const workspaceId = await getEditableWorkspace(admin, profile);
+  if (!workspaceId) return sendMessage(chatId, "У тебе лише перегляд у всіх просторах — додавати заходи не можна.");
+
+  let image: { mime: any; data: Buffer } | undefined;
+  let pdf: Buffer | undefined;
+  let attachment: { buffer: Buffer; name: string; mime: string } | null = null;
+
+  try {
+    if (m.photo?.length) {
+      const buf = await downloadFile(m.photo[m.photo.length - 1].file_id);
+      image = { mime: "image/jpeg", data: buf };
+      attachment = { buffer: buf, name: `photo-${Date.now()}.jpg`, mime: "image/jpeg" };
+    } else if (m.document) {
+      const d = m.document;
+      if ((d.file_size ?? 0) > MAX_FILE) return sendMessage(chatId, "Файл завеликий (ліміт Telegram для ботів — 20 МБ). Завантаж його на сайті.");
+      const buf = await downloadFile(d.file_id);
+      const mime: string = d.mime_type ?? "application/octet-stream";
+      attachment = { buffer: buf, name: d.file_name ?? "file", mime };
+      if (mime === "application/pdf") pdf = buf;
+      else if (/^image\/(jpeg|png|webp|gif)$/.test(mime)) image = { mime: mime as any, data: buf };
+    }
+  } catch (e: any) {
+    return sendMessage(chatId, `Не вдалося отримати файл: ${esc(e.message)}`);
+  }
+
+  if (!text && !attachment) return sendMessage(chatId, "Надішли текст, посилання, фото афіші чи файл — я розберу. Підказка: ➕ Додати захід.");
+
+  // одразу даємо відгук: ШІ може думати до хвилини
+  const multi = (await memberships(admin, profile)).length > 1;
+  const where = multi ? ` Простір: ${esc((await wsName(admin, workspaceId)) ?? "")}.` : "";
+  const wait: any = await sendMessage(chatId, `⏳ Розбираю повідомлення… (зазвичай до 20 с)${where}`);
+  const typingTimer = setInterval(() => void typing(chatId), 4000);
+  setTimeout(() => clearInterval(typingTimer), 90_000);
+  const reply = (t: string, kb?: Keyboard) => (wait?.message_id ? editMessage(chatId, wait.message_id, t, kb) : sendMessage(chatId, t, kb));
+
+  // чи користувач щойно натиснув «Дописати інформацію» до конкретного заходу
+  const { data: pend } = await admin
+    .from("tg_drafts").select("id, payload")
+    .eq("profile_id", profile.id).eq("workspace_id", workspaceId)
+    .filter("payload->>_pending", "eq", "true")
+    .gt("expires_at", new Date().toISOString())
+    .order("created_at", { ascending: false }).limit(1).maybeSingle();
+  const focus = pend ? { id: pend.payload.event_id as string, title: pend.payload.title as string } : undefined;
+
+  const urls = extractUrls(text).slice(0, 3);
+  const pages = (await Promise.all(urls.map(fetchPage))).filter((p): p is NonNullable<typeof p> => !!p);
+
+  const [{ data: events }, { data: topics }] = await Promise.all([
+    admin.from("events").select("id,title,starts_at,status,type").eq("workspace_id", workspaceId).order("starts_at", { ascending: false, nullsFirst: false }).limit(150),
+    admin.from("topics").select("name").eq("workspace_id", workspaceId),
+  ]);
+  const known = [...(events ?? [])];
+  if (focus && !known.some((e: any) => e.id === focus.id)) known.unshift({ id: focus.id, title: focus.title, starts_at: null, status: "registered", type: "other" });
+
+  let draft: Draft;
+  let aiNote = "";
+  try {
+    draft = await withDeadline(
+      parseMessage({
+        text, pages, image, pdf, focus,
+        fileName: attachment?.name,
+        events: known,
+        topics: (topics ?? []).map((t: any) => t.name),
+      }),
+      55_000,
+      "ШІ не відповів за 55 с",
+    );
+  } catch (e: any) {
+    clearInterval(typingTimer);
+    console.error("ai parse failed", e);
+    const msg = String(e?.message ?? e);
+    if (/GEMINI_API_KEY|ANTHROPIC_API_KEY/.test(msg)) {
+      return reply("🔑 Не налаштований ШІ-ключ. Додай <code>GEMINI_API_KEY</code> у файл <code>.env.local</code> і перезапусти бота.");
+    }
+    // ШІ тимчасово недоступний — не блокуємо користувача: робимо просту чернетку без нього
+    draft = fallbackDraft(text, pages, urls, focus);
+    aiNote = `⚠️ <i>ШІ не відповів (${esc(msg.slice(0, 90))}), тому це проста чернетка без нього: назва й посилання зі сторінки. Збережи — решту дозаповниш на сайті.</i>`;
+  }
+
+  clearInterval(typingTimer);
+  if (draft.action === "ignore") return reply(`🤔 Не бачу тут заходу. ${esc(draft.summary)}\n\nСпробуй додати дату чи посилання.`);
+
+  if (focus) {
+    draft.action = "update";
+    draft.target_event_id = focus.id;
+    await admin.from("tg_drafts").delete().eq("id", pend!.id);
+  } else if (draft.action === "create" && !draft.fields.url && urls[0] && pages[0]) {
+    draft.fields.url = urls[0];
+  }
+
+  // вкладення тимчасово кладемо в Storage, щоб не тримати в пам'яті
+  let att: any = null;
+  if (attachment) {
+    const tmp = `_tmp/${profile.id}/${crypto.randomUUID()}`;
+    const { error } = await admin.storage.from("event-files").upload(tmp, attachment.buffer, { contentType: attachment.mime });
+    if (!error) att = { tmp, name: attachment.name, mime: attachment.mime };
+  }
+
+  const { data: row, error } = await admin
+    .from("tg_drafts")
+    .insert({ profile_id: profile.id, workspace_id: workspaceId, payload: draft, attachment: att })
+    .select("id").single();
+  if (error || !row) return reply(`Не вдалося зберегти чернетку: ${esc(error?.message ?? "невідома помилка")}`);
+
+  const target = draft.action === "update" ? known.find((e: any) => e.id === draft.target_event_id) : null;
+  await reply((aiNote ? aiNote + "\n\n" : "") + renderDraft(draft, target?.title, att?.name), [
+    [{ text: "✅ Зберегти", callback_data: `ok:${row.id}` }, { text: "❌ Скасувати", callback_data: `no:${row.id}` }],
+    ...(draft.action === "update" && !focus ? [[{ text: "➕ Це новий захід", callback_data: `new:${row.id}` }]] : []),
+  ]);
+}
+
+function fallbackDraft(text: string, pages: { url: string; title: string; text: string }[], urls: string[], focus?: { id: string; title: string }): Draft {
+  const page = pages[0];
+  const firstLine = text.replace(/https?:\/\/\S+/g, "").split("\n").map((x) => x.trim()).find(Boolean) ?? "";
+  if (focus) {
+    return DraftSchema.parse({
+      action: "update", target_event_id: focus.id, confidence: 0.3, summary: "Доповнення без ШІ",
+      fields: { notes: text.replace(/https?:\/\/\S+/g, "").trim().slice(0, 500) || null },
+      links: urls.map((u) => ({ kind: "other", url: u })),
+    });
+  }
+  return DraftSchema.parse({
+    action: "create", confidence: 0.3, summary: "Чернетка без ШІ",
+    fields: {
+      title: (page?.title || firstLine || "Без назви").slice(0, 150),
+      url: page?.url ?? urls[0] ?? null,
+      description: page?.text ? page.text.split("\n")[0].slice(0, 400) : null,
+      status: "registered",
+      type: "other",
+    },
+  });
+}
+
+function renderDraft(d: Draft, targetTitle?: string, fileName?: string): string {
+  const f = d.fields;
+  const L: string[] = [];
+  L.push(d.action === "update" ? `🔄 <b>Доповнити:</b> ${esc(targetTitle ?? "")}` : "🆕 <b>Новий захід</b>");
+  if (d.action === "update" && d.confidence < 0.6) L.push("⚠️ <i>Не певен, що це той самий захід — перевір.</i>");
+  if (d.summary) L.push(`<i>${esc(d.summary)}</i>`);
+  L.push("");
+  const row = (k: string, v?: string | null) => v && L.push(`<b>${k}:</b> ${esc(v)}`);
+  row("Назва", f.title);
+  row("Тип", f.type && EVENT_TYPES[f.type]);
+  row("Статус", f.status && STATUSES[f.status]);
+  row("Роль", f.my_role && MY_ROLES[f.my_role]);
+  row("Початок", f.starts_at?.replace("T", " "));
+  row("Завершення", f.ends_at?.replace("T", " "));
+  row("Дедлайн реєстрації", f.registration_deadline?.replace("T", " "));
+  row("Місце", f.is_online ? "Онлайн" : f.location);
+  row("Години", f.hours != null ? String(f.hours) : null);
+  row("Результат", f.result);
+  row("Теми", d.topics.join(", "));
+  row("Посилання", f.url);
+  row("Реєстрація", f.registration_url);
+  row("Опубліковано", f.published_url);
+  row("Диск", f.drive_url);
+  d.links.forEach((l) => L.push(`<b>🔗 ${esc(l.title ?? LINK_KINDS[l.kind] ?? l.kind)}:</b> ${esc(l.url)}`));
+  row("Нотатка", f.notes);
+  if (fileName) L.push(`<b>📎 Файл:</b> ${esc(fileName)}${d.attachment_kind ? ` (${FILE_KINDS[d.attachment_kind]})` : ""}`);
+  return L.join("\n");
+}
+
+// ---------- екрани (списки, картки, звіти) ----------
+async function renderList(admin: DB, ws: string, page: number, topicId?: string): Promise<View> {
+  const PAGE = 6;
+  let q: any = admin
+    .from("events")
+    .select(`id,title,starts_at,status${topicId ? ",tf:event_topics!inner(topic_id)" : ""}`, { count: "exact" })
+    .eq("workspace_id", ws);
+  if (topicId) q = q.eq("tf.topic_id", topicId);
+  const { data, count } = await q.order("starts_at", { ascending: false, nullsFirst: false }).range(page * PAGE, page * PAGE + PAGE - 1);
+
+  let title = "🗂 <b>Мої заходи</b>";
+  if (topicId) {
+    const { data: t } = await admin.from("topics").select("name").eq("id", topicId).maybeSingle();
+    title = `🏷 <b>${esc(t?.name ?? "Тема")}</b>`;
+  }
+  const total = count ?? 0;
+  const pages = Math.max(1, Math.ceil(total / PAGE));
+  if (!data?.length) return { text: `${title}\n\nПоки порожньо.`, keyboard: rows(MENU_BTN) };
+
+  const prefix = topicId ? `t:${topicId}:` : "l:";
+  const nav = [
+    ...(page > 0 ? [{ text: "◀", callback_data: `${prefix}${page - 1}` }] : []),
+    { text: `${page + 1}/${pages}`, callback_data: "noop" },
+    ...(page + 1 < pages ? [{ text: "▶", callback_data: `${prefix}${page + 1}` }] : []),
+  ];
+  return {
+    text: `${title} · ${total}\n\n` + data.map((e: any) => `${ICON[e.status] ?? "•"} <b>${esc(e.title)}</b>\n      ${fmtDateTime(e.starts_at, true)}`).join("\n\n"),
+    keyboard: rows(
+      ...data.map((e: any) => [{ text: `${ICON[e.status] ?? "•"} ${trunc(e.title, 40)}`, callback_data: `e:${e.id}` }]),
+      pages > 1 ? nav : [],
+      topicId ? [{ text: "🏷 Теми", callback_data: "m:topics" }, ...MENU_BTN] : MENU_BTN,
+    ),
+  };
+}
+
+async function renderWeek(admin: DB, ws: string): Promise<View> {
+  const { data } = await admin
+    .from("events").select("id,title,starts_at,status").eq("workspace_id", ws).neq("status", "cancelled")
+    .gte("starts_at", new Date().toISOString())
+    .lte("starts_at", new Date(`${addDays(ymd(new Date()), 8)}T00:00:00Z`).toISOString())
+    .order("starts_at").limit(12);
+  if (!data?.length) return { text: "📅 <b>Найближчі 7 днів</b>\n\nНічого не заплановано 🎉", keyboard: rows(MENU_BTN) };
+  return {
+    text: "📅 <b>Найближчі 7 днів</b>\n\n" + data.map((e: any) => `${ICON[e.status] ?? "•"} <b>${esc(e.title)}</b>\n      ${fmtDateTime(e.starts_at, true)}`).join("\n\n"),
+    keyboard: rows(...data.map((e: any) => [{ text: `📌 ${trunc(e.title, 40)}`, callback_data: `e:${e.id}` }]), MENU_BTN),
+  };
+}
+
+async function renderTopics(admin: DB, ws: string): Promise<View> {
+  const { data } = await admin.from("topics").select("id,name").eq("workspace_id", ws).order("name");
+  if (!data?.length) return { text: "🏷 Тем ще немає. Їх можна додати на сайті в Налаштуваннях.", keyboard: rows(MENU_BTN) };
+  const btns = data.map((t: any) => ({ text: `🏷 ${trunc(t.name, 24)}`, callback_data: `t:${t.id}:0` }));
+  const grid: any[][] = [];
+  for (let i = 0; i < btns.length; i += 2) grid.push(btns.slice(i, i + 2));
+  return { text: "🏷 <b>Заходи за темами</b>\nОбери тему:", keyboard: rows(...grid, MENU_BTN) };
+}
+
+const reportMenu = (): View => {
+  const ym = currentYm();
+  const [y, m] = ym.split("-").map(Number);
+  const d = new Date(Date.UTC(y, m - 2, 1));
+  const prev = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+  return {
+    text: "📊 <b>Звіти</b>\nЗа який період?",
+    keyboard: rows(
+      [{ text: "📆 Цей місяць", callback_data: `r:${ym}` }, { text: "⏮ Минулий місяць", callback_data: `r:${prev}` }],
+      [{ text: `🗓 ${y} рік`, callback_data: `r:y${y}` }],
+      MENU_BTN,
+    ),
+  };
+};
+
+async function renderReport(admin: DB, ws: string, key: string): Promise<View> {
+  const isYear = key.startsWith("y");
+  const from = isYear ? `${key.slice(1)}-01-01` : monthBounds(key).from;
+  const to = isYear ? `${key.slice(1)}-12-31` : monthBounds(key).to;
+  const label = isYear ? `${key.slice(1)} рік` : key;
+
+  const { data } = await admin
+    .from("events").select("*, event_topics(topics(id,name,color)), event_files(id,kind)").eq("workspace_id", ws)
+    .gte("starts_at", zonedToIso(`${from}T00:00`)).lte("starts_at", zonedToIso(`${to}T23:59`)).order("starts_at");
+  const back = [{ text: "◀ Звіти", callback_data: "m:report" }, ...MENU_BTN];
+  if (!data?.length) return { text: `📊 <b>Звіт ${label}</b>\n\nЗаходів за цей період немає.`, keyboard: rows(back) };
+
+  const s = summarize(data as any);
+  const lines = data.slice(0, 12).map((e: any) => `${ICON[e.status] ?? "•"} ${esc(trunc(e.title, 50))} — ${fmtDateTime(e.starts_at, true)}`);
+  return {
+    text: [
+      `📊 <b>Звіт ${label}</b>`,
+      `Заходів: <b>${s.total}</b> · годин: <b>${s.hours}</b> · сертифікатів: <b>${s.withCertificate}</b>`,
+      "",
+      "<b>За темами</b>",
+      ...s.byTopic.map(([n, c]) => `• ${esc(n)}: ${c}`),
+      "",
+      "<b>Заходи</b>",
+      ...lines,
+      data.length > 12 ? `…і ще ${data.length - 12}` : "",
+    ].filter((x) => x !== "").join("\n"),
+    keyboard: rows(siteBtn("🌐 Повний звіт на сайті", `/reports?from=${from}&to=${to}`), back),
+  };
+}
+
+async function renderEvent(admin: DB, ws: string, id: string): Promise<View | null> {
+  const { data: e } = await admin
+    .from("events").select("*, event_topics(topics(name)), event_files(id,kind), event_links(kind,title,url)")
+    .eq("id", id).eq("workspace_id", ws).maybeSingle();
+  if (!e) return null;
+
+  const topics = (e.event_topics ?? []).map((x: any) => x.topics?.name).filter(Boolean);
+  const files = e.event_files ?? [];
+  const L: string[] = [`${ICON[e.status] ?? "📌"} <b>${esc(e.title)}</b>`];
+  L.push(`<i>${STATUSES[e.status]} · ${EVENT_TYPES[e.type]} · ${MY_ROLES[e.my_role]}</i>`, "");
+  if (e.starts_at) L.push(`📅 ${fmtDateTime(e.starts_at)}${e.ends_at ? ` — ${fmtDateTime(e.ends_at, true)}` : ""}`);
+  if (e.registration_deadline) L.push(`⏰ Дедлайн реєстрації: ${fmtDateTime(e.registration_deadline)}`);
+  if (e.is_online || e.location) L.push(`📍 ${e.is_online ? "Онлайн" : esc(e.location)}`);
+  if (topics.length) L.push(`🏷 ${esc(topics.join(", "))}`);
+  if (e.hours) L.push(`⏱ ${e.hours} год`);
+  if (e.result) L.push(`🏆 ${esc(e.result)}`);
+  L.push(`🎓 Сертифікатів: ${files.filter((f: any) => f.kind === "certificate").length} · 📂 Файлів: ${files.filter((f: any) => f.kind !== "certificate").length}`);
+  if (e.description) L.push("", esc(trunc(e.description, 500)));
+  const links = [
+    e.url && ["🌐 Сторінка", e.url], e.registration_url && ["📝 Реєстрація", e.registration_url],
+    e.drive_url && ["📁 Диск", e.drive_url], e.published_url && ["🏛 Опубліковано", e.published_url],
+    ...(e.event_links ?? []).map((l: any) => [`🔗 ${l.title ?? LINK_KINDS[l.kind]}`, l.url]),
+  ].filter(Boolean) as string[][];
+  if (links.length) L.push("", ...links.map(([k, u]) => `${k}: ${esc(u)}`));
+
+  const gcal = googleCalendarUrl(e);
+  return {
+    text: L.join("\n"),
+    keyboard: rows(
+      e.status === "completed"
+        ? [{ text: "↩ Ще не завершено", callback_data: `s:${id}:registered` }]
+        : [
+            { text: "✅ Завершено", callback_data: `s:${id}:completed` },
+            ...(["idea", "registered"].includes(e.status) ? [{ text: "🎟 Відвідано", callback_data: `s:${id}:attended` }] : []),
+          ],
+      [{ text: "✏️ Дописати інформацію", callback_data: `a:${id}` }, { text: "🗑 Видалити", callback_data: `x:${id}` }],
+      gcal && safeUrl(gcal) ? [{ text: "📆 В Google Календар", url: gcal }] : [],
+      siteBtn("🌐 Відкрити на сайті", `/events/${id}`),
+      [{ text: "◀ До списку", callback_data: "l:0" }, ...MENU_BTN],
+    ),
+  };
+}
+
+// ---------- команди ----------
+async function handleCommand(admin: DB, chatId: number, p: Profile, text: string) {
+  const [cmdRaw, ...rest] = text.split(/\s+/);
+  const cmd = cmdRaw.split("@")[0].toLowerCase();
+  const arg = rest.join(" ").trim();
+  const ws = await getWorkspace(admin, p);
+  const show = async (v: View) => sendMessage(chatId, v.text, v.keyboard);
+
+  if (cmd === "/start") {
+    await sendMessage(
+      chatId,
+      "👋 <b>Привіт! Я EventLog-бот.</b>\nНадсилай мені заходи, курси, афіші й сертифікати — я додам усе на сайт. Кнопки внизу — швидкі розділи.",
+      undefined,
+      MAIN_KEYBOARD,
+    );
+    return show(menuView());
+  }
+  if (cmd === "/menu") return show(menuView(await wsName(admin, ws)));
+  if (cmd === "/space") return show(await spaceView(admin, p));
+  if (cmd === "/add") return sendMessage(chatId, HELP_ADD);
+  if (cmd === "/help") {
+    return sendMessage(chatId, HELP_ADD + "\n\n<b>Команди</b>\n/menu · /week · /list · /report · /find слово · /space · /site · /ai (перевірка ШІ)");
+  }
+  if (cmd === "/site") {
+    const u = APP() || "http://localhost:3000";
+    return sendMessage(chatId, `🌐 Сайт: ${esc(u)}`, rows(siteBtn("🌐 Відкрити сайт", "/")));
+  }
+  if (cmd === "/ai") {
+    await sendMessage(chatId, "🔧 Перевіряю ШІ (до 20 с)…");
+    const lines = await diagnoseAi();
+    return sendMessage(chatId, "<b>Діагностика ШІ</b>\n" + lines.map((l) => esc(l)).join("\n"));
+  }
+  if (!ws) return sendMessage(chatId, "Простір не знайдено.");
+
+  if (cmd === "/week") return show(await renderWeek(admin, ws));
+  if (cmd === "/list") return show(await renderList(admin, ws, 0));
+  if (cmd === "/report") {
+    if (/^\d{4}-\d{2}$/.test(arg)) return show(await renderReport(admin, ws, arg));
+    return show(reportMenu());
+  }
+  if (cmd === "/find") {
+    if (!arg) return sendMessage(chatId, "Напиши, що шукати: <code>/find python</code>");
+    const s = arg.replace(/[,()%*\\]/g, " ");
+    const { data } = await admin.from("events").select("id,title,starts_at,status").eq("workspace_id", ws)
+      .or(`title.ilike.%${s}%,description.ilike.%${s}%,notes.ilike.%${s}%`).order("starts_at", { ascending: false }).limit(8);
+    if (!data?.length) return sendMessage(chatId, "🔎 Нічого не знайдено.");
+    return sendMessage(chatId, `🔎 <b>Знайдено: ${data.length}</b>`, rows(
+      ...data.map((e: any) => [{ text: `${ICON[e.status] ?? "📌"} ${trunc(e.title, 40)}`, callback_data: `e:${e.id}` }]), MENU_BTN,
+    ));
+  }
+  return sendMessage(chatId, "Невідома команда. Натисни /menu");
+}
+
+// ---------- кнопки ----------
+async function handleCallback(admin: DB, cb: any) {
+  const chatId: number | undefined = cb.message?.chat?.id;
+  const messageId: number | undefined = cb.message?.message_id;
+  if (!chatId || !messageId) return answerCallback(cb.id);
+
+  const data = String(cb.data ?? "");
+  if (data === "noop") return answerCallback(cb.id);
+
+  const profile = await getProfile(admin, chatId);
+  if (!profile) {
+    await answerCallback(cb.id, "Спершу підключи акаунт");
+    return;
+  }
+  const [kind, a, b] = data.split(":");
+
+  if (kind === "ok" || kind === "no" || kind === "new") return draftCallback(admin, cb, profile, chatId, messageId, kind, a);
+
+  const ws = await getWorkspace(admin, profile);
+  if (!ws) return answerCallback(cb.id, "Простір не знайдено");
+  await answerCallback(cb.id);
+  const edit = (v: View) => editMessage(chatId, messageId, v.text, v.keyboard);
+
+  if (kind === "m") {
+    if (a === "menu") return edit(menuView(await wsName(admin, ws)));
+    if (a === "space") return edit(await spaceView(admin, profile));
+    if (a === "week") return edit(await renderWeek(admin, ws));
+    if (a === "topics") return edit(await renderTopics(admin, ws));
+    if (a === "report") return edit(reportMenu());
+    if (a === "add") return edit({ text: HELP_ADD, keyboard: rows(MENU_BTN) });
+    if (a === "help") return edit({ text: HELP_ADD + "\n\n<b>Команди</b>\n/menu · /week · /list · /report · /find слово · /space · /site · /ai (перевірка ШІ)", keyboard: rows(MENU_BTN) });
+  }
+  if (kind === "w") {
+    const target = data.slice(2);
+    if (!(await memberships(admin, profile)).some((m: any) => m.workspace_id === target)) return;
+    await admin.from("profiles").update({ default_workspace_id: target }).eq("id", profile.id);
+    return edit(menuView(await wsName(admin, target)));
+  }
+  if (kind === "l") return edit(await renderList(admin, ws, Number(a) || 0));
+  if (kind === "t") return edit(await renderList(admin, ws, Number(b) || 0, a));
+  if (kind === "r") return edit(await renderReport(admin, ws, a));
+  if (kind === "e") {
+    const v = await renderEvent(admin, ws, a);
+    return edit(v ?? { text: "Захід не знайдено (можливо, видалений).", keyboard: rows(MENU_BTN) });
+  }
+  if (kind === "x") {
+    return edit({
+      text: "🗑 <b>Видалити цей захід разом із файлами?</b>\nЦе незворотно.",
+      keyboard: rows([{ text: "✅ Так, видалити", callback_data: `xy:${a}` }, { text: "❌ Ні", callback_data: `e:${a}` }]),
+    });
+  }
+  if (kind === "xy") {
+    const editWs = await getEditableWorkspace(admin, profile);
+    if (!editWs) return edit({ text: "Немає прав видаляти.", keyboard: rows(MENU_BTN) });
+    const { data: ev } = await admin.from("events").select("id,title").eq("id", a).eq("workspace_id", editWs).maybeSingle();
+    if (!ev) return edit({ text: "Захід уже видалено.", keyboard: rows(MENU_BTN) });
+    const { data: files } = await admin.from("event_files").select("storage_path").eq("event_id", a);
+    if (files?.length) await admin.storage.from("event-files").remove(files.map((f: any) => f.storage_path));
+    await admin.from("events").delete().eq("id", a);
+    return edit({ text: `🗑 Видалено: <b>${esc(ev.title)}</b>`, keyboard: rows([{ text: "🗂 До списку", callback_data: "l:0" }, ...MENU_BTN]) });
+  }
+  if (kind === "s") {
+    const editWs = await getEditableWorkspace(admin, profile);
+    if (!editWs || !["idea", "registered", "attended", "completed"].includes(b)) return edit({ text: "Немає прав змінювати.", keyboard: rows(MENU_BTN) });
+    const { data: upd } = await admin.from("events").update({ status: b }).eq("id", a).eq("workspace_id", editWs).select("id");
+    if (upd?.length) {
+      await admin.from("event_updates").insert({ event_id: a, user_id: profile.id, source: "telegram", summary: `Статус: ${STATUSES[b]}` });
+    }
+    const v = await renderEvent(admin, editWs, a);
+    return edit(v ?? { text: "Захід не знайдено.", keyboard: rows(MENU_BTN) });
+  }
+  if (kind === "a") {
+    const editWs = await getEditableWorkspace(admin, profile);
+    if (!editWs) return edit({ text: "У тебе лише перегляд — дописувати не можна.", keyboard: rows(MENU_BTN) });
+    const { data: ev } = await admin.from("events").select("id,title").eq("id", a).eq("workspace_id", editWs).maybeSingle();
+    if (!ev) return edit({ text: "Захід не знайдено.", keyboard: rows(MENU_BTN) });
+    await admin.from("tg_drafts").delete().eq("profile_id", profile.id).filter("payload->>_pending", "eq", "true");
+    const { data: row } = await admin.from("tg_drafts").insert({
+      profile_id: profile.id, workspace_id: editWs,
+      payload: { _pending: true, event_id: ev.id, title: ev.title },
+      expires_at: new Date(Date.now() + 3600_000).toISOString(),
+    }).select("id").single();
+    return edit({
+      text: `✏️ Надішли текст, посилання чи файл — я допишу до заходу\n<b>${esc(ev.title)}</b>\n\n<i>Наприклад: сертифікат (PDF/фото), посилання на папку з фото, результат, нотатку.</i>`,
+      keyboard: row ? [[{ text: "❌ Скасувати", callback_data: `no:${row.id}` }]] : rows(MENU_BTN),
+    });
+  }
+}
+
+async function draftCallback(admin: DB, cb: any, profile: Profile, chatId: number, messageId: number, action: string, id: string) {
+  const { data: row } = await admin.from("tg_drafts").select("*").eq("id", id).eq("profile_id", profile.id).maybeSingle();
+  if (!row || new Date(row.expires_at) < new Date()) {
+    await answerCallback(cb.id, "Чернетка застаріла");
+    return editMessage(chatId, messageId, "⌛ Чернетка застаріла. Надішли ще раз.");
+  }
+  const cleanupTmp = () => (row.attachment?.tmp ? admin.storage.from("event-files").remove([row.attachment.tmp]) : null);
+
+  if (action === "no") {
+    await cleanupTmp();
+    await admin.from("tg_drafts").delete().eq("id", id);
+    await answerCallback(cb.id, "Скасовано");
+    return editMessage(chatId, messageId, "❌ Скасовано", rows(MENU_BTN));
+  }
+
+  const draft = DraftSchema.parse(row.payload);
+
+  if (action === "new") {
+    draft.action = "create";
+    draft.target_event_id = null;
+    await admin.from("tg_drafts").update({ payload: draft }).eq("id", id);
+    await answerCallback(cb.id, "Буде створено як новий");
+    return editMessage(chatId, messageId, renderDraft(draft, undefined, row.attachment?.name), [
+      [{ text: "✅ Зберегти", callback_data: `ok:${id}` }, { text: "❌ Скасувати", callback_data: `no:${id}` }],
+    ]);
+  }
+
+  // ok — повторна перевірка прав: роль могла змінитись
+  const { data: mem } = await admin.from("workspace_members").select("role").eq("workspace_id", row.workspace_id).eq("user_id", profile.id).maybeSingle();
+  if (!mem || mem.role === "viewer") {
+    await answerCallback(cb.id, "Немає прав");
+    return editMessage(chatId, messageId, "⛔ У тебе немає прав редагувати цей простір.");
+  }
+
+  // «забираємо» чернетку атомарно, щоб подвійний клік не створив дубль
+  const { data: claimed } = await admin.from("tg_drafts").delete().eq("id", id).select("id");
+  if (!claimed?.length) return answerCallback(cb.id);
+
+  try {
+    let attachment: { buffer: Buffer; name: string; mime: string } | null = null;
+    if (row.attachment?.tmp) {
+      const { data: blob } = await admin.storage.from("event-files").download(row.attachment.tmp);
+      if (blob) attachment = { buffer: Buffer.from(await blob.arrayBuffer()), name: row.attachment.name, mime: row.attachment.mime };
+    }
+    const res = await applyDraft(admin, { userId: profile.id, workspaceId: row.workspace_id }, draft, attachment);
+    await cleanupTmp();
+    await answerCallback(cb.id, "Збережено");
+    return editMessage(
+      chatId, messageId,
+      `✅ ${res.created ? "Створено" : "Оновлено"}: <b>${esc(res.title)}</b>\n\nПодивись на сайті у розділі «Заходи».`,
+      rows([{ text: "📌 Відкрити тут", callback_data: `e:${res.eventId}` }], siteBtn("🌐 На сайті", `/events/${res.eventId}`), MENU_BTN),
+    );
+  } catch (e: any) {
+    console.error("apply failed", e);
+    await answerCallback(cb.id, "Помилка");
+    return editMessage(chatId, messageId, `⚠️ Не вдалося зберегти: ${esc(e.message)}`);
+  }
+}
+
+async function linkAccount(admin: DB, chatId: number, code: string) {
+  const { data: p } = await admin.from("profiles").select("id").eq("telegram_link_code", code).gt("telegram_link_expires", new Date().toISOString()).maybeSingle();
+  if (!p) {
+    // чат може бути вже підключений — тоді код повторно вводити не треба
+    if (await getProfile(admin, chatId)) {
+      await sendMessage(chatId, "✅ Цей чат уже підключений до твого акаунта — повторно вводити код не потрібно. Просто надішли мені захід.", undefined, MAIN_KEYBOARD);
+      return sendMessage(chatId, menuView().text, menuView().keyboard);
+    }
+  }
+  if (!p) return sendMessage(chatId, "⏳ Цей код уже недійсний (діє 1 годину, використовується один раз).\n\nЗгенеруй новий: сайт → Налаштування → Telegram → «Підключити Telegram», потім одразу відкрий бота з цієї сторінки або надішли <code>/link КОД</code>.");
+  await admin.from("profiles").update({ telegram_chat_id: null }).eq("telegram_chat_id", chatId);
+  await admin.from("profiles").update({ telegram_chat_id: chatId, telegram_link_code: null, telegram_link_expires: null }).eq("id", p.id);
+  await sendMessage(
+    chatId,
+    "✅ <b>Готово, акаунт підключено!</b>\nТепер надсилай мені заходи: текст, посилання, афішу чи сертифікат. Кнопки внизу — швидкі розділи.",
+    undefined,
+    MAIN_KEYBOARD,
+  );
+  return sendMessage(chatId, menuView().text, menuView().keyboard);
+}

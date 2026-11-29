@@ -1,0 +1,314 @@
+"use server";
+
+import { cookies, headers } from "next/headers";
+import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { randomBytes } from "node:crypto";
+import { createClient } from "@/lib/supabase/server";
+import { createAdmin } from "@/lib/supabase/admin";
+import { getCtx } from "@/lib/workspace";
+import { scheduleReminders } from "@/lib/reminders";
+import { zonedToIso } from "@/lib/time";
+import { safeUrl } from "@/lib/types";
+
+const s = (fd: FormData, k: string) => {
+  const v = String(fd.get(k) ?? "").trim();
+  return v || null;
+};
+const dt = (fd: FormData, k: string) => {
+  const v = s(fd, k);
+  return v ? zonedToIso(v) : null;
+};
+
+// ---------- Авторизація ----------
+export async function signIn(fd: FormData) {
+  const email = String(fd.get("email") ?? "").trim().toLowerCase();
+  if (!/^\S+@\S+\.\S+$/.test(email)) redirect("/login?error=email");
+  const h = await headers();
+  const origin = process.env.NEXT_PUBLIC_APP_URL || `https://${h.get("host")}`;
+  const supabase = await createClient();
+  const { error } = await supabase.auth.signInWithOtp({
+    email,
+    options: { emailRedirectTo: `${origin}/auth/callback` },
+  });
+  if (error) redirect("/login?error=send");
+  redirect("/login?sent=1");
+}
+
+// Тимчасова авторизація: пошта + пароль, без листів (лист-посилання залишено вище на потім).
+export async function signInPassword(fd: FormData) {
+  const email = String(fd.get("email") ?? "").trim().toLowerCase();
+  const password = String(fd.get("password") ?? "");
+  if (!email || !password) redirect("/login?error=creds");
+  const supabase = await createClient();
+  const { error } = await supabase.auth.signInWithPassword({ email, password });
+  if (error) redirect(`/login?error=creds&msg=${encodeURIComponent(error.message)}`);
+  redirect("/");
+}
+
+export async function signUpPassword(fd: FormData) {
+  const email = String(fd.get("email") ?? "").trim().toLowerCase();
+  const password = String(fd.get("password") ?? "");
+  if (!/^\S+@\S+\.\S+$/.test(email)) redirect("/login?mode=register&error=email");
+  if (password.length < 8) redirect("/login?mode=register&error=short");
+
+  // створюємо вже підтвердженого користувача (email_confirm) — лист не потрібен
+  const admin = createAdmin();
+  const { error } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
+  if (error) {
+    const exists = /already|registered|exists/i.test(error.message);
+    redirect(`/login?mode=register&error=${exists ? "exists" : "signup"}&msg=${encodeURIComponent(error.message)}`);
+  }
+
+  const supabase = await createClient();
+  const { error: e2 } = await supabase.auth.signInWithPassword({ email, password });
+  if (e2) redirect(`/login?error=creds&msg=${encodeURIComponent(e2.message)}`);
+  redirect("/");
+}
+
+export async function signOut() {
+  const supabase = await createClient();
+  await supabase.auth.signOut();
+  redirect("/login");
+}
+
+export async function switchWorkspace(fd: FormData) {
+  const { supabase, user, workspaces } = await getCtx();
+  const id = String(fd.get("ws"));
+  if (!workspaces.some((w) => w.id === id)) redirect("/");
+  (await cookies()).set("ws", id, { path: "/", maxAge: 31536000, sameSite: "lax" });
+  // бот працює в тому ж просторі, що й сайт
+  await supabase.from("profiles").update({ default_workspace_id: id }).eq("id", user.id);
+  redirect("/");
+}
+
+// ---------- Заходи ----------
+export async function saveEvent(fd: FormData) {
+  const { supabase, user, workspace, canEdit } = await getCtx();
+  if (!canEdit) throw new Error("Немає прав");
+  const id = s(fd, "id");
+  const title = s(fd, "title");
+  if (!title) throw new Error("Вкажи назву");
+
+  const row = {
+    title,
+    description: s(fd, "description"),
+    type: s(fd, "type") ?? "other",
+    status: s(fd, "status") ?? "registered",
+    my_role: s(fd, "my_role") ?? "participant",
+    starts_at: dt(fd, "starts_at"),
+    ends_at: dt(fd, "ends_at"),
+    registration_deadline: dt(fd, "registration_deadline"),
+    is_online: fd.get("is_online") === "on",
+    location: s(fd, "location"),
+    url: safeUrl(s(fd, "url")),
+    registration_url: safeUrl(s(fd, "registration_url")),
+    published_url: safeUrl(s(fd, "published_url")),
+    drive_url: safeUrl(s(fd, "drive_url")),
+    hours: s(fd, "hours") ? Number(s(fd, "hours")) : null,
+    result: s(fd, "result"),
+    notes: s(fd, "notes"),
+  };
+
+  let eventId = id;
+  if (id) {
+    const { error } = await supabase.from("events").update(row).eq("id", id);
+    if (error) throw new Error(error.message);
+  } else {
+    const { data, error } = await supabase
+      .from("events")
+      .insert({ ...row, workspace_id: workspace.id, created_by: user.id, source: "web" })
+      .select("id")
+      .single();
+    if (error) throw new Error(error.message);
+    eventId = data.id;
+  }
+
+  // теми: заміна набору
+  const topicIds = fd.getAll("topics").map(String);
+  await supabase.from("event_topics").delete().eq("event_id", eventId!);
+  if (topicIds.length) {
+    await supabase.from("event_topics").insert(topicIds.map((topic_id) => ({ event_id: eventId!, topic_id })));
+  }
+
+  await supabase.from("event_updates").insert({
+    event_id: eventId!, user_id: user.id, source: "web", summary: id ? "Змінено на сайті" : "Створено на сайті",
+  });
+  await scheduleReminders(createAdmin(), { id: eventId!, ...row });
+
+  revalidatePath("/", "layout");
+  redirect(`/events/${eventId}`);
+}
+
+const SETTABLE = ["idea", "registered", "attended", "completed", "cancelled", "missed"];
+
+/** Швидка зміна статусу: «Відвідано», «Завершено» тощо. */
+export async function setEventStatus(fd: FormData) {
+  const { supabase, user, workspace, canEdit } = await getCtx();
+  if (!canEdit) throw new Error("Немає прав");
+  const id = String(fd.get("id"));
+  const status = String(fd.get("status"));
+  if (!SETTABLE.includes(status)) throw new Error("Невірний статус");
+  const { data, error } = await supabase.from("events").update({ status }).eq("id", id).eq("workspace_id", workspace.id).select("id");
+  if (error) throw new Error(error.message);
+  if (data?.length) {
+    await supabase.from("event_updates").insert({ event_id: id, user_id: user.id, source: "web", summary: `Статус: ${STATUS_LABEL[status] ?? status}` });
+  }
+  revalidatePath("/", "layout");
+}
+
+const STATUS_LABEL: Record<string, string> = {
+  idea: "Цікаво", registered: "Зареєстровано", attended: "Відвідано", completed: "Завершено", cancelled: "Скасовано", missed: "Пропущено",
+};
+
+export async function deleteEvent(fd: FormData) {
+  const { supabase, canEdit } = await getCtx();
+  if (!canEdit) throw new Error("Немає прав");
+  const id = String(fd.get("id"));
+  // видаляємо файли зі сховища
+  const { data: files } = await supabase.from("event_files").select("storage_path").eq("event_id", id);
+  if (files?.length) await supabase.storage.from("event-files").remove(files.map((f) => f.storage_path));
+  await supabase.from("events").delete().eq("id", id);
+  revalidatePath("/", "layout");
+  redirect("/events");
+}
+
+// ---------- Посилання ----------
+export async function addLink(fd: FormData) {
+  const { supabase, user, canEdit } = await getCtx();
+  if (!canEdit) throw new Error("Немає прав");
+  const eventId = String(fd.get("event_id"));
+  const url = safeUrl(s(fd, "url"));
+  if (!url) throw new Error("Посилання має починатись з http:// або https://");
+  await supabase.from("event_links").insert({
+    event_id: eventId, url, kind: s(fd, "kind") ?? "other", title: s(fd, "title"), created_by: user.id,
+  });
+  revalidatePath(`/events/${eventId}`);
+}
+
+export async function deleteLink(fd: FormData) {
+  const { supabase, canEdit } = await getCtx();
+  if (!canEdit) throw new Error("Немає прав");
+  await supabase.from("event_links").delete().eq("id", String(fd.get("id")));
+  revalidatePath(`/events/${String(fd.get("event_id"))}`);
+}
+
+// ---------- Файли ----------
+export async function uploadFile(fd: FormData) {
+  const { supabase, user, workspace, canEdit } = await getCtx();
+  if (!canEdit) throw new Error("Немає прав");
+  const eventId = String(fd.get("event_id"));
+  const kind = s(fd, "kind") ?? "other";
+  const files = fd.getAll("files").filter((f): f is File => f instanceof File && f.size > 0);
+
+  for (const file of files) {
+    if (file.size > 25 * 1024 * 1024) throw new Error(`«${file.name}» більше 25 МБ`);
+    const safe = file.name.replace(/[^\w.\-]+/g, "_").slice(-120) || "file";
+    const path = `${workspace.id}/${eventId}/${crypto.randomUUID()}-${safe}`;
+    const { error } = await supabase.storage.from("event-files").upload(path, file, { contentType: file.type || undefined });
+    if (error) throw new Error(error.message);
+    await supabase.from("event_files").insert({
+      event_id: eventId, kind, storage_path: path, file_name: file.name,
+      mime: file.type || null, size: file.size, uploaded_by: user.id,
+    });
+  }
+  revalidatePath(`/events/${eventId}`);
+}
+
+export async function deleteFile(fd: FormData) {
+  const { supabase, canEdit } = await getCtx();
+  if (!canEdit) throw new Error("Немає прав");
+  const id = String(fd.get("id"));
+  const { data } = await supabase.from("event_files").select("storage_path").eq("id", id).maybeSingle();
+  if (data) await supabase.storage.from("event-files").remove([data.storage_path]);
+  await supabase.from("event_files").delete().eq("id", id);
+  revalidatePath(`/events/${String(fd.get("event_id"))}`);
+}
+
+// ---------- Теми ----------
+export async function createTopic(fd: FormData) {
+  const { supabase, workspace, canEdit } = await getCtx();
+  if (!canEdit) throw new Error("Немає прав");
+  const name = s(fd, "name");
+  if (!name) return;
+  await supabase.from("topics").insert({ workspace_id: workspace.id, name: name.slice(0, 40), color: s(fd, "color") ?? "#6366f1" });
+  revalidatePath("/", "layout");
+}
+
+export async function deleteTopic(fd: FormData) {
+  const { supabase, canEdit } = await getCtx();
+  if (!canEdit) throw new Error("Немає прав");
+  await supabase.from("topics").delete().eq("id", String(fd.get("id")));
+  revalidatePath("/", "layout");
+}
+
+// ---------- Команда ----------
+export async function createWorkspace(fd: FormData) {
+  const supabase = await createClient();
+  const name = s(fd, "name");
+  if (!name) return;
+  const { data, error } = await supabase.rpc("create_workspace", { ws_name: name.slice(0, 60) });
+  if (error) throw new Error(error.message);
+  (await cookies()).set("ws", data as string, { path: "/", maxAge: 31536000, sameSite: "lax" });
+  redirect("/settings");
+}
+
+export async function inviteMember(fd: FormData) {
+  const { supabase, user, workspace, isOwner } = await getCtx();
+  if (!isOwner) throw new Error("Запрошувати може лише власник");
+  const email = String(fd.get("email") ?? "").trim().toLowerCase();
+  const role = s(fd, "role") ?? "editor";
+  if (!/^\S+@\S+\.\S+$/.test(email)) return;
+
+  const admin = createAdmin();
+  const { data: p } = await admin.from("profiles").select("id").eq("email", email).maybeSingle();
+  if (p) {
+    // користувач уже зареєстрований — додаємо одразу
+    await supabase.from("workspace_members").upsert({ workspace_id: workspace.id, user_id: p.id, role });
+  } else {
+    await supabase.from("workspace_invites").upsert(
+      { workspace_id: workspace.id, email, role, invited_by: user.id, accepted_at: null },
+      { onConflict: "workspace_id,email" },
+    );
+  }
+  revalidatePath("/settings");
+}
+
+export async function removeMember(fd: FormData) {
+  const { supabase, workspace, isOwner, user } = await getCtx();
+  if (!isOwner) throw new Error("Лише власник");
+  const uid = String(fd.get("user_id"));
+  if (uid === user.id) throw new Error("Не можна видалити себе");
+  await supabase.from("workspace_members").delete().eq("workspace_id", workspace.id).eq("user_id", uid);
+  revalidatePath("/settings");
+}
+
+export async function cancelInvite(fd: FormData) {
+  const { supabase, isOwner } = await getCtx();
+  if (!isOwner) throw new Error("Лише власник");
+  await supabase.from("workspace_invites").delete().eq("id", String(fd.get("id")));
+  revalidatePath("/settings");
+}
+
+// ---------- Telegram / Календар ----------
+export async function genTelegramCode() {
+  const { supabase, user } = await getCtx();
+  const code = randomBytes(8).toString("hex");
+  await supabase.from("profiles").update({
+    telegram_link_code: code,
+    telegram_link_expires: new Date(Date.now() + 60 * 60_000).toISOString(),
+  }).eq("id", user.id);
+  revalidatePath("/settings");
+}
+
+export async function unlinkTelegram() {
+  const { supabase, user } = await getCtx();
+  await supabase.from("profiles").update({ telegram_chat_id: null }).eq("id", user.id);
+  revalidatePath("/settings");
+}
+
+export async function regenCalendarToken() {
+  const { supabase, user } = await getCtx();
+  await supabase.from("profiles").update({ calendar_token: randomBytes(24).toString("hex") }).eq("id", user.id);
+  revalidatePath("/settings");
+}

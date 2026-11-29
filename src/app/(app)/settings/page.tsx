@@ -1,0 +1,128 @@
+import { getCtx } from "@/lib/workspace";
+import {
+  cancelInvite, createTopic, createWorkspace, deleteTopic, genTelegramCode, inviteMember,
+  regenCalendarToken, removeMember, unlinkTelegram,
+} from "../../actions";
+
+export default async function Settings() {
+  const { supabase, user, workspace, isOwner, canEdit } = await getCtx();
+  const app = (process.env.NEXT_PUBLIC_APP_URL ?? "").replace(/\/$/, "");
+  const bot = process.env.TELEGRAM_BOT_USERNAME;
+
+  const [{ data: profile }, { data: topics }, { data: members }, { data: invites }] = await Promise.all([
+    supabase.from("profiles").select("*").eq("id", user.id).single(),
+    supabase.from("topics").select("id,name,color").eq("workspace_id", workspace.id).order("name"),
+    supabase.from("workspace_members").select("user_id, role, profiles(email, display_name)").eq("workspace_id", workspace.id),
+    isOwner ? supabase.from("workspace_invites").select("*").eq("workspace_id", workspace.id).is("accepted_at", null) : Promise.resolve({ data: [] as any[] }),
+  ]);
+
+  const codeValid = profile?.telegram_link_code && profile.telegram_link_expires && new Date(profile.telegram_link_expires) > new Date();
+  const icsUrl = `${app}/api/calendar/${profile?.calendar_token}.ics`;
+  const webcal = icsUrl.replace(/^https?:/, "webcal:");
+
+  return (
+    <>
+      <h1>Налаштування</h1>
+
+      <section className="card">
+        <h2>💬 Telegram-бот</h2>
+        {profile?.telegram_chat_id ? (
+          <div className="row between">
+            <span>✅ Підключено. Надсилай боту заходи, посилання, афіші та сертифікати.</span>
+            <form action={unlinkTelegram}><button className="btn sm danger">Відключити</button></form>
+          </div>
+        ) : codeValid && bot ? (
+          <>
+            <p>Відкрий бота і натисни Start (діє 1 годину):</p>
+            <a className="btn primary" href={`https://t.me/${bot}?start=${profile!.telegram_link_code}`} target="_blank" rel="noopener noreferrer">Відкрити @{bot}</a>
+            <p className="small muted" style={{ marginTop: 12 }}>Якщо кнопка не спрацювала — відкрий бота вручну і надішли йому це повідомлення:</p>
+            <code className="block">/link {profile!.telegram_link_code}</code>
+          </>
+        ) : (
+          <form action={genTelegramCode}>
+            <p className="muted">Зв'яжи акаунт, щоб додавати заходи просто повідомленнями.</p>
+            <button className="btn primary">Підключити Telegram</button>
+          </form>
+        )}
+      </section>
+
+      <section className="card">
+        <h2>🗓 Підписка на календар</h2>
+        <p className="muted small">Додай це посилання в Google Calendar («Інші календарі → За URL»), Apple або Outlook — усі заходи та дедлайни з'являться автоматично. Нікому не передавай посилання.</p>
+        <code className="block">{icsUrl}</code>
+        <div className="row" style={{ marginTop: 8 }}>
+          {app.startsWith("https://") ? (
+            <a className="btn primary sm" href={`https://calendar.google.com/calendar/r?cid=${webcal}`} target="_blank" rel="noopener noreferrer">📆 Підписатись у Google Calendar</a>
+          ) : (
+            <span className="small muted">Підписка запрацює після розгортання сайту в інтернеті (Google має мати доступ до посилання). Поки що додавай заходи кнопкою «Додати в Google Calendar» на картці заходу.</span>
+          )}
+          <form action={regenCalendarToken}><button className="btn sm danger">Згенерувати нове посилання</button></form>
+        </div>
+      </section>
+
+      <section className="card">
+        <h2>🏷 Теми — {workspace.name}</h2>
+        <div className="row">
+          {topics?.map((t) => (
+            <form key={t.id} action={deleteTopic} className="row" style={{ gap: 4 }}>
+              <input type="hidden" name="id" value={t.id} />
+              <span className="chip dot" style={{ ["--c" as any]: t.color }}>{t.name}</span>
+              {canEdit && <button className="btn sm danger" title="Видалити тему">✕</button>}
+            </form>
+          ))}
+        </div>
+        {canEdit && (
+          <form action={createTopic} className="row" style={{ marginTop: 12 }}>
+            <input name="name" placeholder="Нова тема" required style={{ width: 200 }} />
+            <input name="color" type="color" defaultValue="#6366f1" style={{ width: 48, padding: 2 }} />
+            <button className="btn primary">Додати</button>
+          </form>
+        )}
+      </section>
+
+      <section className="card">
+        <h2>👥 Учасники простору</h2>
+        <table>
+          <tbody>
+            {members?.map((m: any) => (
+              <tr key={m.user_id}>
+                <td>{m.profiles?.email}</td>
+                <td>{m.role === "owner" ? "власник" : m.role === "editor" ? "редактор" : "перегляд"}</td>
+                <td style={{ textAlign: "right" }}>
+                  {isOwner && m.user_id !== user.id && (
+                    <form action={removeMember}><input type="hidden" name="user_id" value={m.user_id} /><button className="btn sm danger">Прибрати</button></form>
+                  )}
+                </td>
+              </tr>
+            ))}
+            {invites?.map((i: any) => (
+              <tr key={i.id}>
+                <td>{i.email} <span className="muted small">(запрошення)</span></td><td>{i.role}</td>
+                <td style={{ textAlign: "right" }}><form action={cancelInvite}><input type="hidden" name="id" value={i.id} /><button className="btn sm">Скасувати</button></form></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {isOwner ? (
+          <form action={inviteMember} className="row" style={{ marginTop: 12 }}>
+            <input type="email" name="email" placeholder="email колеги" required style={{ width: 240 }} />
+            <select name="role" style={{ width: "auto" }}>
+              <option value="editor">Редактор</option>
+              <option value="viewer">Лише перегляд</option>
+            </select>
+            <button className="btn primary">Запросити</button>
+          </form>
+        ) : <p className="muted small">Запрошувати може лише власник простору.</p>}
+        <p className="muted small">Запрошена людина входить на сайт зі своєю поштою — і одразу бачить цей простір.</p>
+      </section>
+
+      <section className="card">
+        <h2>➕ Новий спільний простір</h2>
+        <form action={createWorkspace} className="row">
+          <input name="name" placeholder="Напр.: Команда хакатону" required style={{ width: 260 }} />
+          <button className="btn">Створити</button>
+        </form>
+      </section>
+    </>
+  );
+}

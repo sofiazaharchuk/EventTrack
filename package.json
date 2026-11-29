@@ -1,0 +1,32 @@
+{
+  "name": "events-tracker",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --turbopack",
+    "dev:webpack": "next dev",
+    "prod": "next build && next start",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "webhook": "node --env-file=.env.local scripts/set-webhook.mjs",
+    "bot": "tsx --env-file=.env.local scripts/poll.ts",
+    "doctor": "tsx --env-file=.env.local scripts/doctor.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": ">=0.30.0",
+    "@supabase/ssr": ">=0.5.0",
+    "@supabase/supabase-js": "^2.45.0",
+    "next": "^15.1.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "zod": "^3.23.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "typescript": "^5.6.0",
+    "tsx": "^4.19.0"
+  }
+}
