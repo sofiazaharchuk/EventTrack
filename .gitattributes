@@ -1,0 +1,9 @@
+# Однакові переноси рядків на Windows, macOS і Linux
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.webp binary
+*.pdf binary
+*.gz binary

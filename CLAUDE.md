@@ -46,6 +46,15 @@ npm run typecheck
 5. Права: `owner` / `editor` / `viewer`; кнопки редагування ховаються для viewer, а сервер перевіряє права окремо.
 6. Видалення заходу видаляє файли зі Storage; на UI — з підтвердженням (`ConfirmButton`), у боті — двокроковe.
 
+## Пошук заходів у боті
+`searchEventsAi()` в `ai.ts` (Gemini + `google_search` grounding, або Claude `web_search`) повертає `Found[]`; `runSearch`/`foundToDraft` у `handler.ts`. Стан «чекаю запит» і результати лежать у `tg_drafts` (`_awaiting`, `_results`). Вибраний варіант іде через звичайну чернетку з підтвердженням (статус `idea`). Дані з інтернету — недовірені: лише http(s)-посилання, текст екранується `esc()`, дати/посилання не вигадувати (`null`).
+
+## Кросплатформність (Windows / macOS / Linux)
+- Скрипти — лише через `npm run`, без `cp`/`rm`/bash; для файлових операцій у скриптах — Node (`scripts/init-env.mjs`). Node ≥ 20.6 (`engines`, `.nvmrc`).
+- Переноси рядків — LF (`.gitattributes`, `.editorconfig`). Імпорти — точно за регістром файлів (Linux чутливий до регістру).
+- `ci.yml` збирає проєкт на трьох ОС; після змін у залежностях/конфігах перевіряй, що CI зелений.
+- Важкі SDK підвантажуй ліниво (`await import(...)`), як `@anthropic-ai/sdk` в `ai.ts`.
+
 ## Пастки (вже наступали на граблі)
 - Нові проєкти Supabase потребують явних `GRANT` для `authenticated`/`service_role` (є в `schema.sql`), інакше «permission denied for table …».
 - Користувачка використовує нові ключі Supabase (`sb_publishable_…`, `sb_secret_…`).

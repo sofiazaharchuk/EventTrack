@@ -8,12 +8,14 @@ export async function setupBot() {
     description:
       "Привіт! Я допомагаю вести облік заходів, курсів і сертифікатів.\n\n" +
       "• Надішли текст, посилання, афішу чи сертифікат — я додам усе на сайт\n" +
+      "• Підберу заходи за темою — з описом і посиланнями на реєстрацію\n" +
       "• Нагадаю про заходи та дедлайни\n" +
       "• Покажу звіти за місяць чи рік\n\nНатисни Start, щоб почати.",
   });
   await tg("setMyCommands", {
     commands: [
       { command: "menu", description: "🏠 Головне меню" },
+      { command: "search", description: "🔎 Знайти захід в інтернеті" },
       { command: "add", description: "➕ Як додати захід" },
       { command: "week", description: "📅 Найближчі 7 днів" },
       { command: "list", description: "🗂 Мої заходи" },

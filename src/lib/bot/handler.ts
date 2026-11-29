@@ -1,5 +1,5 @@
 import { createAdmin } from "../supabase/admin";
-import { parseMessage, diagnoseAi, DraftSchema, type Draft } from "../ai";
+import { parseMessage, diagnoseAi, searchEventsAi, DraftSchema, type Draft, type Found } from "../ai";
 import { applyDraft } from "./apply";
 import { fmtDateTime, currentYm, monthBounds, addDays, ymd, zonedToIso } from "../time";
 import { EVENT_TYPES, STATUSES, MY_ROLES, FILE_KINDS, LINK_KINDS, safeUrl } from "../types";
@@ -30,6 +30,7 @@ const ICON: Record<string, string> = { idea: "💡", registered: "📝", attende
 // ---------- постійна клавіатура внизу чату ----------
 const BTN = {
   add: "➕ Додати захід",
+  find: "🔎 Знайти захід",
   week: "📅 Найближчі",
   list: "🗂 Мої заходи",
   report: "📊 Звіт",
@@ -37,11 +38,11 @@ const BTN = {
   help: "❓ Допомога",
 };
 const BTN_TO_CMD: Record<string, string> = {
-  [BTN.add]: "/add", [BTN.week]: "/week", [BTN.list]: "/list",
+  [BTN.add]: "/add", [BTN.find]: "/search", [BTN.week]: "/week", [BTN.list]: "/list",
   [BTN.report]: "/report", [BTN.site]: "/site", [BTN.help]: "/help",
 };
 const MAIN_KEYBOARD = {
-  keyboard: [[{ text: BTN.add }], [{ text: BTN.week }, { text: BTN.list }], [{ text: BTN.report }, { text: BTN.site }, { text: BTN.help }]],
+  keyboard: [[{ text: BTN.add }, { text: BTN.find }], [{ text: BTN.week }, { text: BTN.list }], [{ text: BTN.report }, { text: BTN.site }, { text: BTN.help }]],
   resize_keyboard: true,
   is_persistent: true,
   input_field_placeholder: "Надішли захід, посилання чи файл…",
@@ -61,8 +62,8 @@ const menuView = (wsName?: string): View => ({
   keyboard: rows(
     [{ text: "📅 Найближчі", callback_data: "m:week" }, { text: "🗂 Мої заходи", callback_data: "l:0" }],
     [{ text: "🏷 За темами", callback_data: "m:topics" }, { text: "📊 Звіти", callback_data: "m:report" }],
-    [{ text: "➕ Як додати", callback_data: "m:add" }, { text: "👥 Простір", callback_data: "m:space" }],
-    [{ text: "❓ Допомога", callback_data: "m:help" }],
+    [{ text: "🔎 Знайти захід", callback_data: "m:find" }, { text: "➕ Як додати", callback_data: "m:add" }],
+    [{ text: "👥 Простір", callback_data: "m:space" }, { text: "❓ Допомога", callback_data: "m:help" }],
     siteBtn("🌐 Відкрити сайт", "/"),
   ),
 });
@@ -167,8 +168,114 @@ async function handleMessage(admin: DB, m: any) {
   return handleContent(admin, chatId, profile, m, text);
 }
 
+// ---------- «🔎 Знайти захід»: ШІ шукає в інтернеті, користувачка обирає й додає ----------
+const SEARCH_HELP =
+  "🔎 <b>Знайти захід</b>\n\nНапиши, який захід шукаєш — я пошукаю в інтернеті й запропоную варіанти з описом і посиланнями на реєстрацію. Обереш — і я додам його на сайт.\n\n" +
+  "<i>Приклади:</i>\n• безкоштовна конференція з кібербезпеки в Україні\n• онлайн-курс Python для початківців з сертифікатом\n• хакатон зі штучного інтелекту у грудні";
+
+async function askSearch(admin: DB, chatId: number, p: Profile, ws: string | null) {
+  await admin.from("tg_drafts").delete().eq("profile_id", p.id).filter("payload->>_awaiting", "eq", "search");
+  if (ws) {
+    await admin.from("tg_drafts").insert({
+      profile_id: p.id, workspace_id: ws, payload: { _awaiting: "search" },
+      expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
+    });
+  }
+  return sendMessage(chatId, SEARCH_HELP + "\n\n✍️ <b>Напиши запит одним повідомленням.</b>", rows([{ text: "❌ Скасувати", callback_data: "fc" }], MENU_BTN));
+}
+
+function renderFound(items: Found[], query: string): string {
+  const L = [`🔎 <b>Знайшла для «${esc(trunc(query, 60))}»:</b>`, ""];
+  items.forEach((f, i) => {
+    L.push(`<b>${i + 1}. ${esc(trunc(f.title, 90))}</b>`);
+    const meta = [
+      f.starts_at ? `📅 ${esc(f.starts_at.replace("T", " "))}` : null,
+      f.is_online ? "💻 онлайн" : f.location ? `📍 ${esc(f.location)}` : null,
+      f.price ? `💰 ${esc(trunc(f.price, 30))}` : null,
+    ].filter(Boolean);
+    if (meta.length) L.push(meta.join(" · "));
+    if (f.description) L.push(esc(trunc(f.description, 220)));
+    if (f.url) L.push(`🌐 ${esc(f.url)}`);
+    if (f.registration_url && f.registration_url !== f.url) L.push(`📝 ${esc(f.registration_url)}`);
+    L.push("");
+  });
+  L.push("<i>Перевір дату й умови на сторінці заходу перед реєстрацією. Натисни номер, щоб додати на сайт.</i>");
+  return L.join("\n");
+}
+
+async function runSearch(admin: DB, chatId: number, p: Profile, ws: string, query: string) {
+  const wait: any = await sendMessage(chatId, "🔎 Шукаю в інтернеті… (до хвилини)");
+  const typingTimer = setInterval(() => void typing(chatId), 4000);
+  setTimeout(() => clearInterval(typingTimer), 90_000);
+  const reply = (t: string, kb?: Keyboard) => (wait?.message_id ? editMessage(chatId, wait.message_id, t, kb) : sendMessage(chatId, t, kb));
+  try {
+    const today = ymd(new Date());
+    let items = await withDeadline(searchEventsAi(query, today), 75_000, "пошук не завершився за 75 с");
+    // відкидаємо заходи, що вже минули
+    items = items.filter((f) => !f.starts_at || f.starts_at.slice(0, 10) >= today).slice(0, 5);
+    if (!items.length) {
+      return reply("🤷 Не знайшла відповідних заходів. Спробуй переформулювати (тема, місто, формат, місяць).", rows([{ text: "🔄 Шукати інше", callback_data: "fn" }], MENU_BTN));
+    }
+    const { data: row, error } = await admin
+      .from("tg_drafts")
+      .insert({ profile_id: p.id, workspace_id: ws, payload: { _results: items, query }, expires_at: new Date(Date.now() + 3 * 3600_000).toISOString() })
+      .select("id").single();
+    if (error || !row) return reply(`Не вдалося зберегти результати: ${esc(error?.message ?? "невідома помилка")}`);
+    return reply(renderFound(items, query), rows(
+      items.map((_, i) => ({ text: `➕ ${i + 1}`, callback_data: `fa:${row.id}:${i}` })),
+      [{ text: "🔄 Шукати інше", callback_data: "fn" }],
+      MENU_BTN,
+    ));
+  } catch (e: any) {
+    console.error("search failed", e);
+    const msg = String(e?.message ?? e);
+    if (/GEMINI_API_KEY|ANTHROPIC_API_KEY/.test(msg)) return reply("🔑 Не налаштований ШІ-ключ. Додай <code>GEMINI_API_KEY</code> у <code>.env.local</code> і перезапусти бота.");
+    return reply(`😕 Пошук зараз не вдався (${esc(msg.slice(0, 120))}). Спробуй ще раз за хвилину.`, rows([{ text: "🔄 Спробувати знову", callback_data: "fn" }], MENU_BTN));
+  } finally {
+    clearInterval(typingTimer);
+  }
+}
+
+/** Знайдений варіант → стандартна чернетка «створити захід» з підтвердженням. */
+async function foundToDraft(admin: DB, chatId: number, p: Profile, rowId: string, idx: number) {
+  const { data: row } = await admin.from("tg_drafts").select("payload, workspace_id, expires_at").eq("id", rowId).eq("profile_id", p.id).maybeSingle();
+  const f: Found | undefined = row?.payload?._results?.[idx];
+  if (!row || !f || new Date(row.expires_at) < new Date()) return sendMessage(chatId, "⌛ Результати застаріли. Зроби новий пошук: /search");
+  const editWs = await getEditableWorkspace(admin, p);
+  if (!editWs) return sendMessage(chatId, "У тебе лише перегляд — додавати заходи не можна.");
+
+  const toLocal = (v: string | null) => (v ? (v.length === 10 ? `${v}T00:00` : v.slice(0, 16)) : null);
+  const draft = DraftSchema.parse({
+    action: "create",
+    confidence: 0.9,
+    summary: "Знайдено через пошук. Перевір дату й умови на сторінці заходу.",
+    fields: {
+      title: f.title, description: f.description, type: f.type, status: "idea",
+      starts_at: toLocal(f.starts_at), ends_at: toLocal(f.ends_at),
+      is_online: f.is_online, location: f.location,
+      url: f.url, registration_url: f.registration_url,
+      notes: f.price ? `Вартість: ${f.price}` : null,
+    },
+  });
+  const { data: d, error } = await admin.from("tg_drafts").insert({ profile_id: p.id, workspace_id: editWs, payload: draft }).select("id").single();
+  if (error || !d) return sendMessage(chatId, `Не вдалося створити чернетку: ${esc(error?.message ?? "")}`);
+  return sendMessage(chatId, renderDraft(draft), [[{ text: "✅ Додати на сайт", callback_data: `ok:${d.id}` }, { text: "❌ Скасувати", callback_data: `no:${d.id}` }]]);
+}
+
 // ---------- розбір повідомлення ШІ ----------
 async function handleContent(admin: DB, chatId: number, profile: Profile, m: any, text: string) {
+  // очікуємо запит для пошуку заходів (після «🔎 Знайти захід»)
+  if (text && !m.photo && !m.document) {
+    const { data: aw } = await admin.from("tg_drafts").select("id")
+      .eq("profile_id", profile.id).filter("payload->>_awaiting", "eq", "search")
+      .gt("expires_at", new Date().toISOString()).limit(1).maybeSingle();
+    if (aw) {
+      await admin.from("tg_drafts").delete().eq("id", aw.id);
+      const wsId = await getEditableWorkspace(admin, profile);
+      if (!wsId) return sendMessage(chatId, "У тебе лише перегляд — додавати заходи не можна.");
+      return runSearch(admin, chatId, profile, wsId, text.slice(0, 300));
+    }
+  }
   const workspaceId = await getEditableWorkspace(admin, profile);
   if (!workspaceId) return sendMessage(chatId, "У тебе лише перегляд у всіх просторах — додавати заходи не можна.");
 
@@ -496,8 +603,16 @@ async function handleCommand(admin: DB, chatId: number, p: Profile, text: string
   if (cmd === "/menu") return show(menuView(await wsName(admin, ws)));
   if (cmd === "/space") return show(await spaceView(admin, p));
   if (cmd === "/add") return sendMessage(chatId, HELP_ADD);
+  if (cmd === "/search") {
+    if (arg) {
+      const wsId = await getEditableWorkspace(admin, p);
+      if (!wsId) return sendMessage(chatId, "У тебе лише перегляд — додавати заходи не можна.");
+      return runSearch(admin, chatId, p, wsId, arg.slice(0, 300));
+    }
+    return askSearch(admin, chatId, p, await getEditableWorkspace(admin, p));
+  }
   if (cmd === "/help") {
-    return sendMessage(chatId, HELP_ADD + "\n\n<b>Команди</b>\n/menu · /week · /list · /report · /find слово · /space · /site · /ai (перевірка ШІ)");
+    return sendMessage(chatId, HELP_ADD + "\n\n<b>Команди</b>\n/menu · /search (знайти захід) · /week · /list · /report · /find слово · /space · /site · /ai (перевірка ШІ)");
   }
   if (cmd === "/site") {
     const u = APP() || "http://localhost:3000";
@@ -559,7 +674,8 @@ async function handleCallback(admin: DB, cb: any) {
     if (a === "topics") return edit(await renderTopics(admin, ws));
     if (a === "report") return edit(reportMenu());
     if (a === "add") return edit({ text: HELP_ADD, keyboard: rows(MENU_BTN) });
-    if (a === "help") return edit({ text: HELP_ADD + "\n\n<b>Команди</b>\n/menu · /week · /list · /report · /find слово · /space · /site · /ai (перевірка ШІ)", keyboard: rows(MENU_BTN) });
+    if (a === "find") return askSearch(admin, chatId, profile, await getEditableWorkspace(admin, profile));
+    if (a === "help") return edit({ text: HELP_ADD + "\n\n<b>Команди</b>\n/menu · /search (знайти захід) · /week · /list · /report · /find слово · /space · /site · /ai (перевірка ШІ)", keyboard: rows(MENU_BTN) });
   }
   if (kind === "w") {
     const target = data.slice(2);
@@ -574,6 +690,12 @@ async function handleCallback(admin: DB, cb: any) {
     const v = await renderEvent(admin, ws, a);
     return edit(v ?? { text: "Захід не знайдено (можливо, видалений).", keyboard: rows(MENU_BTN) });
   }
+  if (kind === "fn") return askSearch(admin, chatId, profile, await getEditableWorkspace(admin, profile));
+  if (kind === "fc") {
+    await admin.from("tg_drafts").delete().eq("profile_id", profile.id).filter("payload->>_awaiting", "eq", "search");
+    return edit(menuView(await wsName(admin, ws)));
+  }
+  if (kind === "fa") return foundToDraft(admin, chatId, profile, a, Number(b));
   if (kind === "x") {
     return edit({
       text: "🗑 <b>Видалити цей захід разом із файлами?</b>\nЦе незворотно.",

@@ -13,6 +13,14 @@ const post = (method: string, body: unknown) =>
   fetch(`${api}/${method}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+// Коректна зупинка на Windows / macOS / Linux
+for (const sig of ["SIGINT", "SIGTERM"] as const) {
+  process.on(sig, () => {
+    console.log("\n👋 Бот зупинено");
+    process.exit(0);
+  });
+}
+
 async function main() {
   // polling і webhook несумісні — вимикаємо webhook, якщо він був
   await post("deleteWebhook", { drop_pending_updates: false });
@@ -20,7 +28,7 @@ async function main() {
 
   const me: any = await (await post("getMe", {})).json();
   console.log(`🤖 Бот @${me.result?.username} запущено. Пиши йому в Telegram. Зупинити: Ctrl+C`);
-  console.log("Версія коду: v6 (діагностика). Нижче — журнал: ← отримано, ✓ оброблено.");
+  console.log("Версія коду: v7. Нижче — журнал: ← отримано, ✓ оброблено.");
 
   let offset = 0;
   for (;;) {

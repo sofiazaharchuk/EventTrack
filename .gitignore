@@ -7,3 +7,8 @@ next-env.d.ts
 *.tsbuildinfo
 .DS_Store
 .idea/
+.vscode/
+Thumbs.db
+desktop.ini
+npm-debug.log*
+.vercel
