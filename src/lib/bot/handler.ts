@@ -173,14 +173,36 @@ const SEARCH_HELP =
   "🔎 <b>Знайти захід</b>\n\nНапиши, який захід шукаєш — я пошукаю в інтернеті й запропоную варіанти з описом і посиланнями на реєстрацію. Обереш — і я додам його на сайт.\n\n" +
   "<i>Приклади:</i>\n• безкоштовна конференція з кібербезпеки в Україні\n• онлайн-курс Python для початківців з сертифікатом\n• хакатон зі штучного інтелекту у грудні";
 
+// Стан «чекаю запит для пошуку»: у БД (для webhook) + у пам'яті процесу (надійний запасний варіант для локального бота)
+const awaitingMem = new Map<string, number>(); // profileId -> expires (ms)
+
+async function setAwaiting(admin: DB, p: Profile, ws: string) {
+  await clearAwaiting(admin, p);
+  awaitingMem.set(p.id, Date.now() + 10 * 60_000);
+  const { error } = await admin.from("tg_drafts").insert({
+    profile_id: p.id, workspace_id: ws, payload: { _awaiting: "search" },
+    expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
+  });
+  if (error) console.error("setAwaiting:", error.message);
+}
+
+async function clearAwaiting(admin: DB, p: Profile) {
+  awaitingMem.delete(p.id);
+  const { data } = await admin.from("tg_drafts").select("id, payload").eq("profile_id", p.id).order("created_at", { ascending: false }).limit(30);
+  const ids = (data ?? []).filter((r: any) => r.payload?._awaiting === "search").map((r: any) => r.id);
+  if (ids.length) await admin.from("tg_drafts").delete().in("id", ids);
+}
+
+async function isAwaiting(admin: DB, p: Profile): Promise<boolean> {
+  if ((awaitingMem.get(p.id) ?? 0) > Date.now()) return true;
+  const { data } = await admin.from("tg_drafts").select("payload").eq("profile_id", p.id)
+    .gt("expires_at", new Date().toISOString()).order("created_at", { ascending: false }).limit(30);
+  return (data ?? []).some((r: any) => r.payload?._awaiting === "search");
+}
+
 async function askSearch(admin: DB, chatId: number, p: Profile, ws: string | null) {
-  await admin.from("tg_drafts").delete().eq("profile_id", p.id).filter("payload->>_awaiting", "eq", "search");
-  if (ws) {
-    await admin.from("tg_drafts").insert({
-      profile_id: p.id, workspace_id: ws, payload: { _awaiting: "search" },
-      expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
-    });
-  }
+  if (!ws) return sendMessage(chatId, "У тебе лише перегляд — додавати заходи не можна.");
+  await setAwaiting(admin, p, ws);
   return sendMessage(chatId, SEARCH_HELP + "\n\n✍️ <b>Напиши запит одним повідомленням.</b>", rows([{ text: "❌ Скасувати", callback_data: "fc" }], MENU_BTN));
 }
 
@@ -230,6 +252,12 @@ async function runSearch(admin: DB, chatId: number, p: Profile, ws: string, quer
     console.error("search failed", e);
     const msg = String(e?.message ?? e);
     if (/GEMINI_API_KEY|ANTHROPIC_API_KEY/.test(msg)) return reply("🔑 Не налаштований ШІ-ключ. Додай <code>GEMINI_API_KEY</code> у <code>.env.local</code> і перезапусти бота.");
+    if (/\b429\b|quota|RESOURCE_EXHAUSTED/i.test(msg)) {
+      return reply("⏳ Безкоштовний ліміт ШІ на зараз вичерпано. Зачекай кілька хвилин і спробуй ще раз (ліміти Gemini оновлюються щохвилини й щодоби).", rows([{ text: "🔄 Спробувати знову", callback_data: "fn" }], MENU_BTN));
+    }
+    if (/пошукова система/.test(msg)) {
+      return reply("🌐 Не вдалося отримати результати пошуку з інтернету. Спробуй ще раз трохи пізніше або додай безкоштовний ключ <code>TAVILY_API_KEY</code> у <code>.env.local</code> (tavily.com).", rows([{ text: "🔄 Спробувати знову", callback_data: "fn" }], MENU_BTN));
+    }
     return reply(`😕 Пошук зараз не вдався (${esc(msg.slice(0, 120))}). Спробуй ще раз за хвилину.`, rows([{ text: "🔄 Спробувати знову", callback_data: "fn" }], MENU_BTN));
   } finally {
     clearInterval(typingTimer);
@@ -266,11 +294,8 @@ async function foundToDraft(admin: DB, chatId: number, p: Profile, rowId: string
 async function handleContent(admin: DB, chatId: number, profile: Profile, m: any, text: string) {
   // очікуємо запит для пошуку заходів (після «🔎 Знайти захід»)
   if (text && !m.photo && !m.document) {
-    const { data: aw } = await admin.from("tg_drafts").select("id")
-      .eq("profile_id", profile.id).filter("payload->>_awaiting", "eq", "search")
-      .gt("expires_at", new Date().toISOString()).limit(1).maybeSingle();
-    if (aw) {
-      await admin.from("tg_drafts").delete().eq("id", aw.id);
+    if (await isAwaiting(admin, profile)) {
+      await clearAwaiting(admin, profile);
       const wsId = await getEditableWorkspace(admin, profile);
       if (!wsId) return sendMessage(chatId, "У тебе лише перегляд — додавати заходи не можна.");
       return runSearch(admin, chatId, profile, wsId, text.slice(0, 300));
@@ -312,12 +337,12 @@ async function handleContent(admin: DB, chatId: number, profile: Profile, m: any
   const reply = (t: string, kb?: Keyboard) => (wait?.message_id ? editMessage(chatId, wait.message_id, t, kb) : sendMessage(chatId, t, kb));
 
   // чи користувач щойно натиснув «Дописати інформацію» до конкретного заходу
-  const { data: pend } = await admin
+  const { data: recent } = await admin
     .from("tg_drafts").select("id, payload")
     .eq("profile_id", profile.id).eq("workspace_id", workspaceId)
-    .filter("payload->>_pending", "eq", "true")
     .gt("expires_at", new Date().toISOString())
-    .order("created_at", { ascending: false }).limit(1).maybeSingle();
+    .order("created_at", { ascending: false }).limit(30);
+  const pend = (recent ?? []).find((r: any) => r.payload?._pending === true || r.payload?._pending === "true");
   const focus = pend ? { id: pend.payload.event_id as string, title: pend.payload.title as string } : undefined;
 
   const urls = extractUrls(text).slice(0, 3);
@@ -692,7 +717,7 @@ async function handleCallback(admin: DB, cb: any) {
   }
   if (kind === "fn") return askSearch(admin, chatId, profile, await getEditableWorkspace(admin, profile));
   if (kind === "fc") {
-    await admin.from("tg_drafts").delete().eq("profile_id", profile.id).filter("payload->>_awaiting", "eq", "search");
+    await clearAwaiting(admin, profile);
     return edit(menuView(await wsName(admin, ws)));
   }
   if (kind === "fa") return foundToDraft(admin, chatId, profile, a, Number(b));
@@ -727,7 +752,9 @@ async function handleCallback(admin: DB, cb: any) {
     if (!editWs) return edit({ text: "У тебе лише перегляд — дописувати не можна.", keyboard: rows(MENU_BTN) });
     const { data: ev } = await admin.from("events").select("id,title").eq("id", a).eq("workspace_id", editWs).maybeSingle();
     if (!ev) return edit({ text: "Захід не знайдено.", keyboard: rows(MENU_BTN) });
-    await admin.from("tg_drafts").delete().eq("profile_id", profile.id).filter("payload->>_pending", "eq", "true");
+    const { data: olds } = await admin.from("tg_drafts").select("id, payload").eq("profile_id", profile.id).order("created_at", { ascending: false }).limit(30);
+    const oldIds = (olds ?? []).filter((r: any) => r.payload?._pending === true).map((r: any) => r.id);
+    if (oldIds.length) await admin.from("tg_drafts").delete().in("id", oldIds);
     const { data: row } = await admin.from("tg_drafts").insert({
       profile_id: profile.id, workspace_id: editWs,
       payload: { _pending: true, event_id: ev.id, title: ev.title },

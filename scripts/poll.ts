@@ -36,6 +36,14 @@ async function main() {
       const res = await post("getUpdates", { offset, timeout: 30, allowed_updates: ["message", "callback_query"] });
       const json: any = await res.json();
       if (!json.ok) {
+        if (/Conflict/i.test(String(json.description))) {
+          console.error(
+            "⚠️ Той самий бот уже запущений ще десь (інше вікно терміналу, WebStorm, інший комп'ютер). " +
+              "Поки їх два, відповіді приходять хаотично зі старого коду. Зупини всі інші екземпляри (Ctrl+C у них) і залиш один.",
+          );
+          await sleep(10_000);
+          continue;
+        }
         console.error("getUpdates:", json.description);
         await sleep(3000);
         continue;

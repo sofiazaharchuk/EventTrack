@@ -47,7 +47,7 @@ npm run typecheck
 6. Видалення заходу видаляє файли зі Storage; на UI — з підтвердженням (`ConfirmButton`), у боті — двокроковe.
 
 ## Пошук заходів у боті
-`searchEventsAi()` в `ai.ts` (Gemini + `google_search` grounding, або Claude `web_search`) повертає `Found[]`; `runSearch`/`foundToDraft` у `handler.ts`. Стан «чекаю запит» і результати лежать у `tg_drafts` (`_awaiting`, `_results`). Вибраний варіант іде через звичайну чернетку з підтвердженням (статус `idea`). Дані з інтернету — недовірені: лише http(s)-посилання, текст екранується `esc()`, дати/посилання не вигадувати (`null`).
+`searchEventsAi()` в `ai.ts` (Gemini + `google_search` grounding, або Claude `web_search`) повертає `Found[]`; `runSearch`/`foundToDraft` у `handler.ts`. Стан «чекаю запит» і результати лежать у `tg_drafts` (`_awaiting`, `_results`). Вибраний варіант іде через звичайну чернетку з підтвердженням (статус `idea`). Порядок: Gemini + Google Search grounding → (при 429/помилці, відкладається на 30 хв) `websearch.ts` (Tavily якщо є ключ, інакше DuckDuckGo HTML) + звичайний виклик Gemini, що структурує результати; URL лише з наведеного списку. Безкоштовний grounding має жорсткі ліміти — це очікувано. Дані з інтернету — недовірені: лише http(s)-посилання, текст екранується `esc()`, дати/посилання не вигадувати (`null`).
 
 ## Кросплатформність (Windows / macOS / Linux)
 - Скрипти — лише через `npm run`, без `cp`/`rm`/bash; для файлових операцій у скриптах — Node (`scripts/init-env.mjs`). Node ≥ 20.6 (`engines`, `.nvmrc`).

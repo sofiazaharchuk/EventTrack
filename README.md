@@ -203,6 +203,7 @@ events-tracker/
 | `SUPABASE_SERVICE_ROLE_KEY` | Лише сервер: бот, cron, нагадування |
 | `NEXT_PUBLIC_APP_URL` | Публічна адреса сайту (для посилань у боті та ICS) |
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | **Безкоштовний** ШІ (Google AI Studio); моделі підбираються автоматично |
+| `TAVILY_API_KEY` | (необов'язково) безкоштовний веб-пошук для «🔎 Знайти захід»; без нього — DuckDuckGo |
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | Платний ШІ (необов'язково; якщо задано — має пріоритет) |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET` | Бот |
 | `CRON_SECRET` | Захист ендпоінта нагадувань |
