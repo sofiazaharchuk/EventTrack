@@ -10,6 +10,7 @@ import { summarize } from "../queries";
 import { trashEvent, restoreEvent, TRASH_SQL_HINT, TRASH_DAYS, daysLeft } from "../trash";
 import { findDuplicates, dupWarning, rankSimilar } from "../dups";
 import { logError } from "../errors";
+import { statsView, setGoal, deadlinesView, noCertView, doneView, portfolioView } from "./extra";
 import { applyEditText, EDIT_HELP } from "./draftEdit";
 import { TZ } from "../time";
 import { googleCalendarUrl } from "../ics";
@@ -84,7 +85,10 @@ const menuView = (wsName?: string): View => ({
     [{ text: "🏷 За темами", callback_data: "m:topics" }, { text: "📊 Звіти", callback_data: "m:report" }],
     [{ text: "🔎 Знайти захід", callback_data: "m:find" }, { text: "🔔 Підписки", callback_data: "m:subs" }],
     [{ text: "➕ Як додати", callback_data: "m:add" }, { text: "👥 Простір", callback_data: "m:space" }],
-    [{ text: "🗑 Кошик", callback_data: "m:trash" }, { text: "❓ Допомога", callback_data: "m:help" }],
+    [{ text: "📈 Статистика", callback_data: "m:stats" }, { text: "⏰ Дедлайни", callback_data: "m:deadlines" }],
+    [{ text: "⏳ Що з минулими", callback_data: "m:done" }, { text: "🎓 Без сертифіката", callback_data: "m:nocert" }],
+    [{ text: "🎓 Портфоліо", callback_data: "m:portfolio" }, { text: "🗑 Кошик", callback_data: "m:trash" }],
+    [{ text: "❓ Допомога", callback_data: "m:help" }],
     siteBtn("🌐 Відкрити сайт", "/"),
   ),
 });
@@ -795,7 +799,7 @@ async function handleCommand(admin: DB, chatId: number, p: Profile, text: string
     return askSearch(admin, chatId, p, await getEditableWorkspace(admin, p));
   }
   if (cmd === "/help") {
-    return sendMessage(chatId, HELP_ADD + "\n\n<b>Команди</b>\n/menu · /search (знайти захід) · /subs (підписки) · /trash (кошик) · /week · /list · /report · /find слово · /space · /site · /ai (перевірка ШІ)");
+    return sendMessage(chatId, HELP_ADD + "\n\n<b>Команди</b>\n/menu · /search (знайти захід) · /subs (підписки) · /trash (кошик) · /week · /list · /report · /find слово · /stats · /goal 100 · /deadlines · /done · /nocert · /portfolio · /space · /site · /ai (перевірка ШІ)");
   }
   if (cmd === "/site") {
     const u = APP() || "http://localhost:3000";
@@ -808,6 +812,12 @@ async function handleCommand(admin: DB, chatId: number, p: Profile, text: string
   }
   if (!ws) return sendMessage(chatId, "Простір не знайдено.");
 
+  if (cmd === "/stats") return show(await statsView(admin, ws, p.id));
+  if (cmd === "/goal") return sendMessage(chatId, await setGoal(admin, p.id, arg));
+  if (cmd === "/deadlines") return show(await deadlinesView(admin, ws));
+  if (cmd === "/nocert") return show(await noCertView(admin, ws));
+  if (cmd === "/done") return show(await doneView(admin, ws));
+  if (cmd === "/portfolio") return show(await portfolioView(admin, p.id, APP()));
   if (cmd === "/week") return show(await renderWeek(admin, ws));
   if (cmd === "/list") return show(await renderList(admin, ws, 0));
   if (cmd === "/report") {
@@ -859,8 +869,13 @@ async function handleCallback(admin: DB, cb: any) {
     if (a === "add") return edit({ text: HELP_ADD, keyboard: rows(MENU_BTN) });
     if (a === "subs") return edit(await subsView(admin, profile));
     if (a === "trash") return edit(await trashView(admin, profile));
+    if (a === "stats") return edit(await statsView(admin, ws, profile.id));
+    if (a === "deadlines") return edit(await deadlinesView(admin, ws));
+    if (a === "nocert") return edit(await noCertView(admin, ws));
+    if (a === "done") return edit(await doneView(admin, ws));
+    if (a === "portfolio") return edit(await portfolioView(admin, profile.id, APP()));
     if (a === "find") return askSearch(admin, chatId, profile, await getEditableWorkspace(admin, profile));
-    if (a === "help") return edit({ text: HELP_ADD + "\n\n<b>Команди</b>\n/menu · /search (знайти захід) · /subs (підписки) · /trash (кошик) · /week · /list · /report · /find слово · /space · /site · /ai (перевірка ШІ)", keyboard: rows(MENU_BTN) });
+    if (a === "help") return edit({ text: HELP_ADD + "\n\n<b>Команди</b>\n/menu · /search (знайти захід) · /subs (підписки) · /trash (кошик) · /week · /list · /report · /find слово · /stats · /goal 100 · /deadlines · /done · /nocert · /portfolio · /space · /site · /ai (перевірка ШІ)", keyboard: rows(MENU_BTN) });
   }
   if (kind === "w") {
     const target = data.slice(2);

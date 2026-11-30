@@ -102,9 +102,10 @@ export default async function Home() {
         </section>
       ) : null}
 
-      {months.some((m) => m.n > 0) && (
+      {(
         <section className="card">
           <h2>📈 Завершені заходи за 6 місяців</h2>
+          {!months.some((m) => m.n > 0) && <p className="small muted" style={{ margin: "4px 0 0" }}>Поки немає завершених заходів. Відміть захід кнопкою «Завершено» (на сторінці «Заходи» або в боті — /done) — і тут з'явиться графік.</p>}
           <div className="mchart">
             {months.map((m, i) => (
               <div key={i} className="mcol"><span className="mn">{m.n || ""}</span><div className="mbar" style={{ height: `${Math.max(4, (m.n / maxM) * 100)}%` }} /><span className="ml">{m.label}</span></div>
@@ -160,9 +161,11 @@ export default async function Home() {
         </section>
       )}
 
-      <div className="notice small">
-        💬 Швидше додавати заходи можна через Telegram-бота: <Link href="/settings">підключити</Link>.
-      </div>
+      {!hasTg && (
+        <div className="notice small">
+          💬 Швидше додавати заходи можна через Telegram-бота: <Link href="/settings">підключити</Link>.
+        </div>
+      )}
     </>
   );
 }

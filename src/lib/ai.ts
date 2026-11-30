@@ -142,6 +142,12 @@ export async function parseMessage(inp: AiInput): Promise<Draft> {
     `<existing_events>\n${known}\n</existing_events>`,
     `<existing_topics>${inp.topics.join(", ") || "(немає)"}</existing_topics>`,
     inp.fileName ? `<attachment_name>${inp.fileName}</attachment_name>` : "",
+    inp.image || inp.pdf
+      ? "<ocr_hint>До повідомлення додано зображення/PDF. Уважно прочитай (OCR) весь текст на ньому. Якщо це сертифікат, диплом чи подяка: attachment_kind=certificate; title — назва заходу/курсу (не ім'я власника); " +
+        "дату проведення в starts_at (якщо діапазон — також ends_at), кількість годин/кредитів у hours, організатора й номер документа додай у notes, " +
+        "ступінь/місце/«призер» у result, роль (учасник, спікер, переможець) у my_role. Якщо це афіша — витягни дати, місце, посилання. " +
+        "Не вигадуй: чого не видно на файлі — null. Статус attended/completed не став.</ocr_hint>"
+      : "",
     inp.focus ? `<focus_event id="${inp.focus.id}">${inp.focus.title}</focus_event>` : "",
     ...inp.pages.map((p) => `<page url="${p.url}" title="${p.title.replace(/"/g, "'")}">\n${p.text.slice(0, 3500)}\n</page>`),
     `<user_message>\n${inp.text || "(без тексту)"}\n</user_message>`,
