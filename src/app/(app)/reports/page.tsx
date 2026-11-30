@@ -33,6 +33,7 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
         <h1>Звіт про участь</h1>
         <div className="row noprint">
           <a className="btn" href={`/api/reports/export?${qs}`}>⬇️ CSV</a>
+          <Link className="btn" href="/portfolio">🎓 Портфоліо</Link>
         </div>
       </div>
 

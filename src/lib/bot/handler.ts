@@ -1,5 +1,5 @@
 import { createAdmin } from "../supabase/admin";
-import { parseMessage, diagnoseAi, searchEventsAi, DraftSchema, type Draft, type Found } from "../ai";
+import { parseMessage, diagnoseAi, searchEventsAi, reviseDraftAi, transcribeAudio, DraftSchema, type Draft, type Found } from "../ai";
 import { applyDraft } from "./apply";
 import { deliverResults } from "./results";
 import { sendDigestFor, type Sub } from "./digest";
@@ -8,7 +8,10 @@ import { EVENT_TYPES, STATUSES, MY_ROLES, FILE_KINDS, LINK_KINDS, safeUrl } from
 import { extractUrls, fetchPage } from "../web";
 import { summarize } from "../queries";
 import { trashEvent, restoreEvent, TRASH_SQL_HINT, TRASH_DAYS, daysLeft } from "../trash";
-import { findDuplicates, dupWarning } from "../dups";
+import { findDuplicates, dupWarning, rankSimilar } from "../dups";
+import { logError } from "../errors";
+import { applyEditText, EDIT_HELP } from "./draftEdit";
+import { TZ } from "../time";
 import { googleCalendarUrl } from "../ics";
 import { answerCallback, downloadFile, editMessage, esc, sendMessage, typing, type Keyboard } from "../telegram";
 
@@ -180,6 +183,7 @@ export async function handleUpdate(update: any) {
   } catch (e: any) {
     // користувач має побачити помилку в чаті, а не мовчання
     console.error("handler error:", e);
+    await logError("bot", e);
     const chatId = update.message?.chat?.id ?? update.callback_query?.message?.chat?.id;
     if (chatId) await sendMessage(chatId, `⚠️ Щось пішло не так:\n<code>${esc(String(e?.message ?? e).slice(0, 300))}</code>\nСпробуй ще раз.`);
   }
@@ -195,12 +199,36 @@ async function handleMessage(admin: DB, m: any) {
     text.match(/^\/start\s+([a-f0-9]{16})$/i)?.[1] ?? text.match(/^\/link\s+([a-f0-9]{16})$/i)?.[1] ?? text.match(/^([a-f0-9]{16})$/i)?.[1];
   if (code) return linkAccount(admin, chatId, code.toLowerCase());
 
+  // /id — показує chat id (потрібен для ADMIN_TELEGRAM_CHAT_ID), працює й до підключення акаунта
+  if (/^\/id(@\w+)?$/i.test(text)) return sendMessage(chatId, `Твій chat id: <code>${chatId}</code>`);
+
   const profile = await getProfile(admin, chatId);
   if (!profile) return notLinked(chatId);
 
   const cmd = BTN_TO_CMD[text];
   if (cmd) return handleCommand(admin, chatId, profile, cmd);
   if (text.startsWith("/")) return handleCommand(admin, chatId, profile, text);
+
+  // голосове → текст → звичайний розбір
+  if (m.voice || m.audio) {
+    const f = m.voice ?? m.audio;
+    if ((f.duration ?? 0) > 180 || (f.file_size ?? 0) > 10_000_000) return sendMessage(chatId, "🎙 Голосове задовге (ліміт — 3 хв). Надішли коротше або текстом.");
+    const note: any = await sendMessage(chatId, "🎙 Розпізнаю голосове…");
+    let said = "";
+    try {
+      said = await withDeadline(transcribeAudio(await downloadFile(f.file_id), f.mime_type ?? "audio/ogg"), 50_000, "розпізнавання не завершилось");
+    } catch (e: any) {
+      const t = `😕 Не вдалося розпізнати голосове (${esc(String(e?.message ?? e).slice(0, 100))}). Спробуй текстом.`;
+      return note?.message_id ? editMessage(chatId, note.message_id, t) : sendMessage(chatId, t);
+    }
+    if (!said) {
+      const t = "🤷 Не почула слів у голосовому. Спробуй ще раз.";
+      return note?.message_id ? editMessage(chatId, note.message_id, t) : sendMessage(chatId, t);
+    }
+    const shown = `🎙 <i>${esc(said.slice(0, 500))}</i>`;
+    if (note?.message_id) await editMessage(chatId, note.message_id, shown);
+    return handleContent(admin, chatId, profile, m, said.slice(0, 4000));
+  }
 
   return handleContent(admin, chatId, profile, m, text);
 }
@@ -211,7 +239,7 @@ const SEARCH_HELP =
   "<i>Приклади:</i>\n• безкоштовна конференція з кібербезпеки в Україні\n• онлайн-курс Python для початківців з сертифікатом\n• хакатон зі штучного інтелекту у грудні";
 
 // Стан «чекаю текст від користувача» (kind: search | sub): у БД (для webhook) + у пам'яті процесу (запасний варіант для локального бота)
-type AwaitKind = "search" | "sub" | "ws";
+type AwaitKind = "search" | "sub" | "ws" | `edit:${string}`;
 const awaitingMem = new Map<string, { kind: AwaitKind; until: number }>();
 
 async function setAwaiting(admin: DB, p: Profile, ws: string, kind: AwaitKind = "search") {
@@ -331,6 +359,45 @@ async function runSearch(admin: DB, chatId: number, p: Profile, ws: string, quer
   }
 }
 
+/** Єдина клавіатура чернетки: зберегти/скасувати, змінити, схожі, «до існуючого», «це новий». */
+function draftKeyboard(id: string, d: Draft, o: { dups?: { id: string }[]; cands?: { id: string; title: string }[]; showNew?: boolean; save?: string } = {}): Keyboard {
+  const rowsK: Keyboard = [
+    [{ text: o.save ?? "✅ Зберегти", callback_data: `ok:${id}` }, { text: "❌ Скасувати", callback_data: `no:${id}` }],
+    [{ text: "✏️ Змінити", callback_data: `ed:${id}` }],
+  ];
+  if (o.dups?.length) rowsK.push([{ text: "👁 Подивитись схожий", callback_data: `e:${o.dups[0].id}` }]);
+  (o.cands ?? []).slice(0, 3).forEach((c, i) => rowsK.push([{ text: `📎 До: ${trunc(c.title, 40)}`, callback_data: `at:${id}:${i}` }]));
+  if (o.showNew) rowsK.push([{ text: "➕ Це новий захід", callback_data: `new:${id}` }]);
+  return rowsK;
+}
+
+const todayLocal = () => new Date().toLocaleDateString("en-CA", { timeZone: TZ });
+
+async function applyEditFromBot(admin: DB, chatId: number, profile: Profile, draftId: string, text: string) {
+  const { data: row } = await admin.from("tg_drafts").select("*").eq("id", draftId).eq("profile_id", profile.id).maybeSingle();
+  if (!row || new Date(row.expires_at) < new Date()) return sendMessage(chatId, "⌛ Чернетка застаріла. Надішли захід ще раз.");
+  const cur = DraftSchema.parse(row.payload);
+  const today = todayLocal();
+  let { draft, changes, unknown } = applyEditText(cur, text, today);
+  let note = "";
+  if (unknown.length) {
+    try {
+      const ai = await withDeadline(reviseDraftAi(draft, unknown.join("\n"), today), 40_000, "ШІ не відповів");
+      draft = ai; changes.push("Змінено за твоїм описом (ШІ)"); unknown = [];
+    } catch (e: any) {
+      note = `\n\n🤔 Не зрозуміла: <i>${esc(unknown.join("; ").slice(0, 120))}</i>. Спробуй формат «дата 15.12 18:00».`;
+    }
+  }
+  if (!changes.length) {
+    await setAwaiting(admin, profile, row.workspace_id, `edit:${draftId}`);
+    return sendMessage(chatId, "Нічого не змінилось." + note + "\n\n" + EDIT_HELP, [[{ text: "↩ Назад до чернетки", callback_data: `edb:${draftId}` }]]);
+  }
+  await admin.from("tg_drafts").update({ payload: draft, expires_at: new Date(Date.now() + 3600_000).toISOString() }).eq("id", draftId);
+  const dups = draft.action === "create" ? await draftDups(admin, row.workspace_id, draft) : [];
+  return sendMessage(chatId, `✏️ Змінено:\n• ${changes.map(esc).join("\n• ")}${note}\n\n` + renderDraft(draft, undefined, row.attachment?.name) + (dups.length ? "\n\n" + dupWarning(dups) : ""),
+    draftKeyboard(draftId, draft, { dups, cands: row.attachment?.cands, showNew: draft.action === "update" }));
+}
+
 /** Знайдений варіант → стандартна чернетка «створити захід» з підтвердженням. */
 async function foundToDraft(admin: DB, chatId: number, p: Profile, rowId: string, idx: number) {
   const { data: row } = await admin.from("tg_drafts").select("payload, workspace_id, expires_at").eq("id", rowId).eq("profile_id", p.id).maybeSingle();
@@ -355,10 +422,7 @@ async function foundToDraft(admin: DB, chatId: number, p: Profile, rowId: string
   const { data: d, error } = await admin.from("tg_drafts").insert({ profile_id: p.id, workspace_id: editWs, payload: draft }).select("id").single();
   if (error || !d) return sendMessage(chatId, `Не вдалося створити чернетку: ${esc(error?.message ?? "")}`);
   const dups = await draftDups(admin, editWs, draft);
-  return sendMessage(chatId, renderDraft(draft) + (dups.length ? "\n\n" + dupWarning(dups) : ""), [
-    [{ text: "✅ Додати на сайт", callback_data: `ok:${d.id}` }, { text: "❌ Скасувати", callback_data: `no:${d.id}` }],
-    ...(dups.length ? [[{ text: "👁 Подивитись схожий", callback_data: `e:${dups[0].id}` }]] : []),
-  ]);
+  return sendMessage(chatId, renderDraft(draft) + (dups.length ? "\n\n" + dupWarning(dups) : ""), draftKeyboard(d.id, draft, { dups, save: "✅ Додати на сайт" }));
 }
 
 // ---------- розбір повідомлення ШІ ----------
@@ -368,6 +432,7 @@ async function handleContent(admin: DB, chatId: number, profile: Profile, m: any
     const kind = await getAwaiting(admin, profile);
     if (kind) {
       await clearAwaiting(admin, profile);
+      if (kind.startsWith("edit:")) return applyEditFromBot(admin, chatId, profile, kind.slice(5), text);
       if (kind === "ws") return createSpaceFromBot(admin, chatId, profile, text);
       const wsId = await getEditableWorkspace(admin, profile);
       if (!wsId) return sendMessage(chatId, "У тебе лише перегляд — додавати заходи не можна.");
@@ -472,6 +537,11 @@ async function handleContent(admin: DB, chatId: number, profile: Profile, m: any
     const { error } = await admin.storage.from("event-files").upload(tmp, attachment.buffer, { contentType: attachment.mime });
     if (!error) att = { tmp, name: attachment.name, mime: attachment.mime };
   }
+  // сертифікат/файл без явного заходу → пропонуємо схожі наявні заходи
+  if (att && !focus && draft.action === "create") {
+    const cands = rankSimilar(known as any, { title: draft.fields.title, starts_at: draft.fields.starts_at }, 3);
+    if (cands.length) att.cands = cands.map((c) => ({ id: c.id, title: c.title }));
+  }
 
   const { data: row, error } = await admin
     .from("tg_drafts")
@@ -481,11 +551,9 @@ async function handleContent(admin: DB, chatId: number, profile: Profile, m: any
 
   const target = draft.action === "update" ? known.find((e: any) => e.id === draft.target_event_id) : null;
   const dups = draft.action === "create" ? await draftDups(admin, workspaceId, draft) : [];
-  await reply((aiNote ? aiNote + "\n\n" : "") + renderDraft(draft, target?.title, att?.name) + (dups.length ? "\n\n" + dupWarning(dups) : ""), [
-    [{ text: "✅ Зберегти", callback_data: `ok:${row.id}` }, { text: "❌ Скасувати", callback_data: `no:${row.id}` }],
-    ...(dups.length ? [[{ text: "👁 Подивитись схожий", callback_data: `e:${dups[0].id}` }]] : []),
-    ...(draft.action === "update" && !focus ? [[{ text: "➕ Це новий захід", callback_data: `new:${row.id}` }]] : []),
-  ]);
+  const candHint = att?.cands?.length ? "\n\n📎 <i>Схоже на файл до наявного заходу — можна прикріпити замість створення нового.</i>" : "";
+  await reply((aiNote ? aiNote + "\n\n" : "") + renderDraft(draft, target?.title, att?.name) + (dups.length ? "\n\n" + dupWarning(dups) : "") + candHint,
+    draftKeyboard(row.id, draft, { dups, cands: att?.cands, showNew: draft.action === "update" && !focus }));
 }
 
 function fallbackDraft(text: string, pages: { url: string; title: string; text: string }[], urls: string[], focus?: { id: string; title: string }): Draft {
@@ -775,7 +843,7 @@ async function handleCallback(admin: DB, cb: any) {
   }
   const [kind, a, b] = data.split(":");
 
-  if (kind === "ok" || kind === "no" || kind === "new") return draftCallback(admin, cb, profile, chatId, messageId, kind, a);
+  if (kind === "ok" || kind === "no" || kind === "new" || kind === "ed" || kind === "edb" || kind === "at") return draftCallback(admin, cb, profile, chatId, messageId, kind, a, b);
 
   const ws = await getWorkspace(admin, profile);
   if (!ws) return answerCallback(cb.id, "Простір не знайдено");
@@ -921,7 +989,7 @@ async function handleCallback(admin: DB, cb: any) {
   }
 }
 
-async function draftCallback(admin: DB, cb: any, profile: Profile, chatId: number, messageId: number, action: string, id: string) {
+async function draftCallback(admin: DB, cb: any, profile: Profile, chatId: number, messageId: number, action: string, id: string, arg?: string) {
   const { data: row } = await admin.from("tg_drafts").select("*").eq("id", id).eq("profile_id", profile.id).maybeSingle();
   if (!row || new Date(row.expires_at) < new Date()) {
     await answerCallback(cb.id, "Чернетка застаріла");
@@ -943,9 +1011,30 @@ async function draftCallback(admin: DB, cb: any, profile: Profile, chatId: numbe
     draft.target_event_id = null;
     await admin.from("tg_drafts").update({ payload: draft }).eq("id", id);
     await answerCallback(cb.id, "Буде створено як новий");
-    return editMessage(chatId, messageId, renderDraft(draft, undefined, row.attachment?.name), [
-      [{ text: "✅ Зберегти", callback_data: `ok:${id}` }, { text: "❌ Скасувати", callback_data: `no:${id}` }],
-    ]);
+    return editMessage(chatId, messageId, renderDraft(draft, undefined, row.attachment?.name), draftKeyboard(id, draft, { cands: row.attachment?.cands }));
+  }
+
+  if (action === "ed") {
+    await setAwaiting(admin, profile, row.workspace_id, `edit:${id}`);
+    await answerCallback(cb.id);
+    return sendMessage(chatId, EDIT_HELP, [[{ text: "↩ Назад до чернетки", callback_data: `edb:${id}` }]]);
+  }
+  if (action === "edb") {
+    await clearAwaiting(admin, profile);
+    await answerCallback(cb.id);
+    return editMessage(chatId, messageId, renderDraft(draft, undefined, row.attachment?.name), draftKeyboard(id, draft, { cands: row.attachment?.cands, showNew: draft.action === "update" }));
+  }
+  if (action === "at") {
+    const c = row.attachment?.cands?.[Number(arg)];
+    if (!c) { await answerCallback(cb.id, "Варіант застарів"); return; }
+    // до наявного заходу додаємо лише файл (+ години), щоб не перезаписати його назву й дати даними з сертифіката
+    const upd = DraftSchema.parse({
+      action: "update", target_event_id: c.id, confidence: 0.8, summary: "Файл до наявного заходу",
+      fields: { hours: draft.fields.hours }, attachment_kind: draft.attachment_kind ?? "certificate",
+    });
+    await admin.from("tg_drafts").update({ payload: upd }).eq("id", id);
+    await answerCallback(cb.id, "Прикріпимо до заходу");
+    return editMessage(chatId, messageId, renderDraft(upd, c.title, row.attachment?.name), draftKeyboard(id, upd, { cands: row.attachment?.cands }).filter((r) => !r.some((b) => b.callback_data?.startsWith("ed:"))).concat([[{ text: "➕ Це новий захід", callback_data: `new:${id}` }]]));
   }
 
   // ok — повторна перевірка прав: роль могла змінитись

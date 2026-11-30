@@ -3,6 +3,7 @@ import { getCtx } from "@/lib/workspace";
 import { queryEvents } from "@/lib/queries";
 import { EVENT_TYPES, STATUSES } from "@/lib/types";
 import { EventItem, Empty } from "@/components/ui";
+import { QuickStatus } from "@/components/QuickStatus";
 
 export default async function Events({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
@@ -49,7 +50,12 @@ export default async function Events({ searchParams }: { searchParams: Promise<R
       </form>
 
       <section className="card list">
-        {events.length ? events.map((e) => <EventItem key={e.id} e={e} />) : <Empty>Нічого не знайдено</Empty>}
+        {events.length ? events.map((e) => (
+          <div key={e.id} className="evwrap">
+            <EventItem e={e} />
+            {canEdit && <QuickStatus id={e.id} status={e.status} />}
+          </div>
+        )) : <Empty>Нічого не знайдено</Empty>}
       </section>
     </>
   );

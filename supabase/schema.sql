@@ -369,3 +369,21 @@ create policy et_trash_write  on public.event_trash for all
   using (public.can_edit(workspace_id)) with check (public.can_edit(workspace_id));
 
 grant select, insert, update, delete on public.event_trash to authenticated, service_role;
+
+-- ===== Портфоліо (supabase/portfolio.sql) =====
+alter table public.profiles add column if not exists portfolio_token text unique;
+
+-- ===== Журнал помилок (supabase/errors.sql) =====
+-- Журнал помилок застосунку (лише сервер: RLS увімкнено без політик → клієнти не бачать; service_role обходить RLS)
+create table if not exists public.app_errors (
+  id         uuid primary key default gen_random_uuid(),
+  created_at timestamptz not null default now(),
+  source     text not null,           -- web | bot | cron | api
+  message    text not null,
+  stack      text,
+  path       text,
+  meta       jsonb
+);
+create index if not exists app_errors_created_idx on public.app_errors (created_at desc);
+alter table public.app_errors enable row level security;
+grant select, insert, delete on public.app_errors to service_role;

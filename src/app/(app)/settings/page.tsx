@@ -1,7 +1,8 @@
 import { getCtx } from "@/lib/workspace";
+import { isAdminEmail } from "@/lib/errors";
 import {
   cancelInvite, createTopic, createWorkspace, deleteTopic, genTelegramCode, inviteMember,
-  changePassword, regenCalendarToken, removeMember, unlinkTelegram,
+  changePassword, regenCalendarToken, enablePortfolio, disablePortfolio, removeMember, unlinkTelegram,
 } from "../../actions";
 
 const PW_MSG: Record<string, [string, boolean]> = {
@@ -52,6 +53,35 @@ export default async function Settings({ searchParams }: { searchParams: Promise
             <p className="muted">Зв'яжи акаунт, щоб додавати заходи просто повідомленнями.</p>
             <button className="btn primary">Підключити Telegram</button>
           </form>
+        )}
+      </section>
+
+      {isAdminEmail(user.email) && (
+        <section className="card"><h2>🚨 Помилки</h2><p className="muted small">Журнал помилок сайту й бота (бачиш лише ти як адміністратор).</p><a className="btn" href="/errors">Відкрити журнал</a></section>
+      )}
+
+      <section className="card" id="export">
+        <h2>📦 Експорт усіх даних</h2>
+        <p className="muted small">ZIP-архів: <code>data.json</code> (усі заходи, теми, посилання, журнал) і папка <code>files</code> з усіма сертифікатами та матеріалами цього простору.</p>
+        <a className="btn" href="/api/export/all">⬇️ Завантажити ZIP</a>
+      </section>
+
+      <section className="card" id="portfolio">
+        <h2>🎓 Портфоліо</h2>
+        <p className="muted small">Сторінка з усіма завершеними заходами (без файлів і нотаток). Можна поділитись посиланням — ним зможе скористатись кожен, хто його має.</p>
+        <div className="row">
+          <a className="btn" href="/portfolio">Відкрити моє портфоліо</a>
+          {profile?.portfolio_token ? (
+            <form action={disablePortfolio}><button className="btn sm danger">Вимкнути посилання</button></form>
+          ) : (
+            <form action={enablePortfolio}><button className="btn primary sm">Увімкнути публічне посилання</button></form>
+          )}
+        </div>
+        {profile?.portfolio_token && (
+          <>
+            <code className="block" style={{ marginTop: 10 }}>{`${app}/p/${profile.portfolio_token}`}</code>
+            <form action={enablePortfolio} style={{ marginTop: 8 }}><button className="btn sm">Згенерувати нове посилання (старе перестане працювати)</button></form>
+          </>
         )}
       </section>
 

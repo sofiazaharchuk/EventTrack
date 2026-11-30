@@ -12,6 +12,7 @@ import { scheduleReminders } from "@/lib/reminders";
 import { zonedToIso } from "@/lib/time";
 import { safeUrl } from "@/lib/types";
 import { sendMessage } from "@/lib/telegram";
+import { isAdminEmail } from "@/lib/errors";
 
 const s = (fd: FormData, k: string) => {
   const v = String(fd.get(k) ?? "").trim();
@@ -389,4 +390,23 @@ export async function regenCalendarToken() {
   const { supabase, user } = await getCtx();
   await supabase.from("profiles").update({ calendar_token: randomBytes(24).toString("hex") }).eq("id", user.id);
   revalidatePath("/settings");
+}
+
+export async function enablePortfolio() {
+  const { supabase, user } = await getCtx();
+  await supabase.from("profiles").update({ portfolio_token: randomBytes(24).toString("hex") }).eq("id", user.id);
+  revalidatePath("/settings");
+}
+
+export async function disablePortfolio() {
+  const { supabase, user } = await getCtx();
+  await supabase.from("profiles").update({ portfolio_token: null }).eq("id", user.id);
+  revalidatePath("/settings");
+}
+
+export async function clearErrors() {
+  const { user } = await getCtx();
+  if (!isAdminEmail(user.email)) return;
+  await createAdmin().from("app_errors").delete().not("id", "is", null);
+  revalidatePath("/errors");
 }

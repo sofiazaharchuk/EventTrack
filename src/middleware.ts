@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { supaUrl, supaKey } from "@/lib/supabase/env";
 
 // Сторінки без входу: логін, callback, вебхук бота, ICS-підписка (секретний токен), cron (Bearer).
-const PUBLIC_PREFIXES = ["/login", "/auth", "/api/telegram", "/api/calendar", "/api/cron"];
+const PUBLIC_PREFIXES = ["/login", "/auth", "/api/telegram", "/api/calendar", "/api/cron", "/api/health", "/p/"];
 
 export async function middleware(req: NextRequest) {
   let res = NextResponse.next({ request: req });

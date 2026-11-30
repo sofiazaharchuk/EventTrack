@@ -61,6 +61,11 @@ npm run typecheck
 - `lib/dups.ts` — чиста `matchDuplicates()`; попередження не блокують збереження. Нові місця створення заходів мають викликати `findDuplicates`.
 - PWA: `sw.js` не повинен кешувати HTML/дані (приватні); шляхи `manifest.webmanifest`, `sw.js`, `offline.html` виключені з `middleware` matcher.
 
+## Зміни v8
+- `bot/draftEdit.ts` (чиста `applyEditText`) + `reviseDraftAi`; `draftKeyboard()` у `handler.ts` — єдина клавіатура чернетки (callbacks `ed/edb/at`); awaiting-тип `edit:<draftId>`. Голос: `transcribeAudio` у `ai.ts`. Кандидати для файлу — `rankSimilar` (`dups.ts`), зберігаються в `tg_drafts.attachment.cands`.
+- Портфоліо: `PortfolioView`, `/portfolio`, публічний `/p/[token]` (admin-клієнт, лише завершені, без файлів/нотаток; `/p/` у PUBLIC_PREFIXES). Експорт: `lib/zip.ts` (stored ZIP, потік) + `/api/export/all`.
+- Помилки: `lib/errors.ts` (`logError`, редагування секретів), `instrumentation.ts`, `/errors`, `/api/health`. Не логуй тіла запитів і ключі.
+
 ## Кросплатформність (Windows / macOS / Linux)
 - Скрипти — лише через `npm run`, без `cp`/`rm`/bash; для файлових операцій у скриптах — Node (`scripts/init-env.mjs`). Node ≥ 20.6 (`engines`, `.nvmrc`).
 - Переноси рядків — LF (`.gitattributes`, `.editorconfig`). Імпорти — точно за регістром файлів (Linux чутливий до регістру).
@@ -84,4 +89,4 @@ npm run typecheck
 - Перед відповіддю по можливості перевір результат (скріншот статичного макета/CSS, `tsc`), в кінці — коротко що змінилось і що зробити.
 
 ## Ідеї на потім
-Magic link і пошта-нагадування · обмеження реєстрації списком пошт · «Змінити» в чернетці бота · швидке «Завершено» прямо у списку заходів · портфоліо/публічна сторінка · OCR/голос.
+Magic link і пошта-нагадування · обмеження реєстрації списком пошт · OCR сертифікатів · портфоліо з фото сертифікатів.

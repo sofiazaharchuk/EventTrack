@@ -77,3 +77,24 @@ export function dupWarning(d: Dup[]): string {
   L.push("<i>Якщо це те саме — натисни «Скасувати» або «Дописати»; якщо інший — зберігай.</i>");
   return L.join("\n");
 }
+
+/** Найсхожіші наявні заходи для назви (напр. з сертифіката) — щоб запропонувати «додати файл до…». */
+export function rankSimilar(
+  events: { id: string; title: string; starts_at: string | null }[],
+  c: { title?: string | null; starts_at?: string | null },
+  n = 3,
+): { id: string; title: string; starts_at: string | null; score: number }[] {
+  const A = new Set(titleTokens(c.title));
+  if (!A.size) return [];
+  const out: { id: string; title: string; starts_at: string | null; score: number }[] = [];
+  for (const e of events) {
+    const B = new Set(titleTokens(e.title));
+    if (!B.size) continue;
+    const inter = [...A].filter((w) => B.has(w)).length;
+    if (!inter) continue;
+    let score = inter / Math.min(A.size, B.size);
+    if (c.starts_at && e.starts_at && !farApart(c.starts_at, e.starts_at)) score += 0.15;
+    if (score >= 0.4) out.push({ id: e.id, title: e.title, starts_at: e.starts_at, score });
+  }
+  return out.sort((a, b) => b.score - a.score).slice(0, n);
+}
