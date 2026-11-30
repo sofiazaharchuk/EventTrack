@@ -1,9 +1,11 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { getCtx } from "@/lib/workspace";
 import { queryEvents } from "@/lib/queries";
 import { EVENT_TYPES, STATUSES } from "@/lib/types";
 import { EventItem, Empty } from "@/components/ui";
 import { QuickStatus } from "@/components/QuickStatus";
+import { SavedFilters } from "@/components/SavedFilters";
 
 export default async function Events({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
@@ -23,6 +25,8 @@ export default async function Events({ searchParams }: { searchParams: Promise<R
           {canEdit && <Link className="btn primary" href="/events/new">+ Новий</Link>}
         </div>
       </div>
+
+      <Suspense fallback={null}><SavedFilters /></Suspense>
 
       <form className="card grid g3" method="get">
         <div><label>Пошук</label><input name="q" defaultValue={sp.q} placeholder="назва, опис, нотатки…" /></div>

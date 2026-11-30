@@ -1,5 +1,5 @@
 import { createAdmin } from "../supabase/admin";
-import { parseMessage, diagnoseAi, searchEventsAi, reviseDraftAi, transcribeAudio, DraftSchema, type Draft, type Found } from "../ai";
+import { parseMessage, diagnoseAi, searchEventsAi, reviseDraftAi, transcribeAudio, chatReply, DraftSchema, type Draft, type Found } from "../ai";
 import { applyDraft } from "./apply";
 import { deliverResults } from "./results";
 import { sendDigestFor, type Sub } from "./digest";
@@ -14,7 +14,7 @@ import { statsView, setGoal, deadlinesView, noCertView, doneView, portfolioView 
 import { applyEditText, EDIT_HELP } from "./draftEdit";
 import { TZ } from "../time";
 import { googleCalendarUrl } from "../ics";
-import { answerCallback, downloadFile, editMessage, esc, sendMessage, typing, type Keyboard } from "../telegram";
+import { answerCallback, deleteMessage, downloadFile, editMessage, esc, sendMessage, typing, type Keyboard } from "../telegram";
 
 type DB = ReturnType<typeof createAdmin>;
 type Profile = { id: string; default_workspace_id: string | null };
@@ -209,6 +209,9 @@ async function handleMessage(admin: DB, m: any) {
   const profile = await getProfile(admin, chatId);
   if (!profile) return notLinked(chatId);
 
+  // повідомлення без тексту й без файлів, які ми вміємо читати (стікер, локація, відео…) — ввічлива відповідь замість мовчання
+  if (!text && !m.photo && !m.document && !m.voice && !m.audio) return unsupportedMessage(chatId, m);
+
   const cmd = BTN_TO_CMD[text];
   if (cmd) return handleCommand(admin, chatId, profile, cmd);
   if (text.startsWith("/")) return handleCommand(admin, chatId, profile, text);
@@ -221,6 +224,89 @@ async function handleMessage(admin: DB, m: any) {
   }
 
   return handleContent(admin, chatId, profile, m, text);
+}
+
+// ---------- нестандартні повідомлення ----------
+function unsupportedMessage(chatId: number, m: any) {
+  const kb = rows([{ text: "➕ Як додати захід", callback_data: "m:add" }], MENU_BTN);
+  if (m.sticker) return sendMessage(chatId, "😄 Гарний стікер! Але заходи я розумію з тексту, посилань, фото афіші, PDF і голосових. Що додамо?", kb);
+  if (m.location || m.venue) return sendMessage(chatId, "📍 Геопозицію я не зберігаю. Напиши назву й дату заходу текстом — місце допишеш у чернетці (✏️ Змінити).", kb);
+  if (m.contact) return sendMessage(chatId, "👤 Контакти я не зберігаю. Якщо це організатор заходу — напиши його ім'я та назву заходу текстом, я додам у нотатку.", kb);
+  if (m.video || m.video_note || m.animation) return sendMessage(chatId, "🎬 Відео я не обробляю. Залий його на Диск і надішли мені посилання разом із назвою заходу — я прикріплю до картки.", kb);
+  if (m.poll || m.dice || m.game) return sendMessage(chatId, "🙂 Це я не вмію опрацювати. Надішли захід текстом, посиланням, фото афіші чи голосовим.", kb);
+  return sendMessage(chatId, "🤔 Цей тип повідомлення я поки не розумію. Надішли текст, посилання, фото афіші, PDF сертифіката або голосове.", kb);
+}
+
+/** Швидкі відповіді на вітання, подяку й «що ти вмієш» — без ШІ. */
+function smallTalk(text: string): "hi" | "thanks" | "help" | "bye" | null {
+  const t = text.trim().toLowerCase().replace(/[!.?,…)(🙂😊👋❤️🙏]+/gu, " ").replace(/\s+/g, " ").trim();
+  if (!t || t.length > 40) return null;
+  if (/^(привіт|вітаю|доброго ранку|добрий день|добрий вечір|доброго вечора|доброї ночі|хай|хей|hello|hi|hey|йо|здоров|слава україні)( .*)?$/u.test(t)) return "hi";
+  if (/^(дякую|дяка|дякуємо|спасибі|дуже дякую|thanks|thank you|thx|супер|класно|круто|ок|окей|ok|добре|ясно|зрозуміло|чудово|гарно)( .*)?$/u.test(t)) return "thanks";
+  if (/^(допомога|допоможи|help|що ти вмієш|що ти можеш|що вмієш|як тобою користуватись|як користуватись|як це працює|інструкція|команди)( .*)?$/u.test(t)) return "help";
+  if (/^(па|бувай|до побачення|на добраніч|па-па|bye)( .*)?$/u.test(t)) return "bye";
+  return null;
+}
+
+const KNOWN_CMDS = ["/start", "/menu", "/help", "/add", "/search", "/subs", "/trash", "/week", "/list", "/report", "/find", "/stats", "/goal", "/deadlines", "/done", "/nocert", "/portfolio", "/space", "/site", "/ai", "/id", "/link"];
+
+function lev(a: string, b: string): number {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+
+/** Невідома команда → найближча відома («/weeek» → /week») і кнопки замість глухого «Невідома команда». */
+function unknownCommand(chatId: number, cmd: string) {
+  const best = KNOWN_CMDS.map((c) => ({ c, d: lev(cmd, c) })).sort((x, y) => x.d - y.d)[0];
+  const near = best && best.d <= 2 ? best.c : null;
+  const kb = rows(near ? [{ text: `▶️ ${near}`, callback_data: `cmd:${near.slice(1)}` }] : [], MENU_BTN);
+  return sendMessage(chatId, near ? `🤔 Такої команди нема. Може, ${near}?` : "🤔 Такої команди нема. Відкрий меню — там усе, що я вмію. А ще можна просто написати мені своїми словами.", kb);
+}
+
+/** Контекст для відповідей ШІ на питання про власні заходи (лише найпотрібніше, щоб вкластись у ліміти). */
+async function chatContext(admin: DB, ws: string): Promise<string> {
+  const { data } = await admin.from("events").select("title,starts_at,ends_at,status,hours,registration_deadline,type").eq("workspace_id", ws).order("starts_at", { ascending: false, nullsFirst: false }).limit(150);
+  const list: any[] = data ?? [];
+  const now = Date.now();
+  const when = (v: string | null) => (v ? v.slice(0, 16).replace("T", " ") : "без дати");
+  const upcoming = list.filter((e) => e.starts_at && Date.parse(e.starts_at) >= now && !["cancelled", "missed"].includes(e.status)).sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at)).slice(0, 10);
+  const recent = list.filter((e) => e.starts_at && Date.parse(e.starts_at) < now).slice(0, 8);
+  const by: Record<string, number> = {};
+  let hours = 0;
+  for (const e of list) { by[e.status] = (by[e.status] ?? 0) + 1; if (e.status === "completed" || e.status === "attended") hours += Number(e.hours ?? 0); }
+  const L = [
+    `Сьогодні: ${todayLocal()} (часовий пояс ${TZ}). Усього заходів: ${list.length}. За статусами: ${Object.entries(by).map(([k, v]) => `${STATUSES[k] ?? k}: ${v}`).join(", ") || "немає"}. Годин у завершених/відвіданих: ${hours}.`,
+    "Найближчі: " + (upcoming.length ? upcoming.map((e) => `${e.title} — ${when(e.starts_at)} [${STATUSES[e.status] ?? e.status}]${e.registration_deadline ? `, дедлайн реєстрації ${when(e.registration_deadline)}` : ""}`).join("; ") : "немає"),
+    "Нещодавні: " + (recent.length ? recent.map((e) => `${e.title} — ${when(e.starts_at)} [${STATUSES[e.status] ?? e.status}]`).join("; ") : "немає"),
+  ];
+  return L.join("\n");
+}
+
+/** Відповідь на повідомлення, що не схоже на захід: ШІ відповідає за даними користувачки, а якщо він недоступний — дружня підказка з кнопками. */
+async function answerChat(admin: DB, chatId: number, p: Profile, text: string, hint?: string) {
+  const kb = rows(
+    [{ text: "➕ Як додати захід", callback_data: "m:add" }, { text: "🔎 Знайти захід", callback_data: "m:find" }],
+    [{ text: "🗓 Тиждень", callback_data: "m:week" }, { text: "⏰ Дедлайни", callback_data: "m:deadlines" }],
+    MENU_BTN,
+  );
+  const ws = await getWorkspace(admin, p);
+  if (ws) {
+    const typingTimer = setInterval(() => void typing(chatId), 4000);
+    try {
+      const ans = await withDeadline(chatContext(admin, ws).then((ctx) => chatReply(text, ctx)), 30_000, "ШІ не відповів");
+      if (ans) return sendMessage(chatId, esc(ans.slice(0, 1500)), kb);
+    } catch (e: any) {
+      console.error("chatReply failed:", String(e?.message ?? e).slice(0, 200));
+    } finally {
+      clearInterval(typingTimer);
+    }
+  }
+  return sendMessage(chatId,
+    "🤔 Не зрозуміла, що з цим зробити" + (hint ? ` (${esc(hint.slice(0, 120))})` : "") + ".\n\n" +
+    "Я вмію: додати захід із тексту, посилання, фото афіші чи PDF, знайти захід в інтернеті, показати тиждень і дедлайни. " +
+    "Спробуй, наприклад: «Зареєструвалась на BSides Kyiv 14 грудня о 18:00» або «знайди хакатон з AI».", kb);
 }
 
 // ---------- голосові повідомлення ----------
@@ -505,6 +591,13 @@ async function handleContent(admin: DB, chatId: number, profile: Profile, m: any
       if (hit) return handleCommand(admin, chatId, profile, hit[1]);
     }
   }
+  if (text && !m.photo && !m.document) {
+    const talk = smallTalk(text);
+    if (talk === "hi") return sendMessage(chatId, "Привіт! 👋 Надішли мені захід (текстом, посиланням, фото афіші чи голосовим) — або обери розділ:", menuView().keyboard);
+    if (talk === "thanks") return sendMessage(chatId, "Будь ласка! 🙂 Якщо треба щось додати чи знайти — я на місці.", rows(MENU_BTN));
+    if (talk === "bye") return sendMessage(chatId, "До зустрічі! 👋 Нагадування про заходи я надішлю сам.");
+    if (talk === "help") return sendMessage(chatId, HELP_ADD, rows(MENU_BTN));
+  }
   const workspaceId = await getEditableWorkspace(admin, profile);
   if (!workspaceId) return sendMessage(chatId, "У тебе лише перегляд у всіх просторах — додавати заходи не можна.");
 
@@ -585,7 +678,13 @@ async function handleContent(admin: DB, chatId: number, profile: Profile, m: any
   }
 
   clearInterval(typingTimer);
-  if (draft.action === "ignore") return reply(`🤔 Не бачу тут заходу. ${esc(draft.summary)}\n\nСпробуй додати дату чи посилання.`);
+  if (draft.action === "ignore") {
+    if (!text && (image || pdf)) {
+      return reply(`🤔 На цьому файлі я не побачила заходу чи сертифіката. ${esc(draft.summary)}\n\nНапиши назву й дату заходу текстом — і створимо його разом.`, rows(MENU_BTN));
+    }
+    if (wait?.message_id) await deleteMessage(chatId, wait.message_id).catch(() => {});
+    return answerChat(admin, chatId, profile, text || "(без тексту)", draft.summary);
+  }
 
   if (focus) {
     draft.action = "update";
@@ -895,7 +994,7 @@ async function handleCommand(admin: DB, chatId: number, p: Profile, text: string
       ...data.map((e: any) => [{ text: `${ICON[e.status] ?? "📌"} ${trunc(e.title, 40)}`, callback_data: `e:${e.id}` }]), MENU_BTN,
     ));
   }
-  return sendMessage(chatId, "Невідома команда. Натисни /menu");
+  return unknownCommand(chatId, cmd);
 }
 
 // ---------- кнопки ----------
@@ -995,6 +1094,7 @@ async function handleCallback(admin: DB, cb: any) {
     await admin.from("search_subscriptions").delete().eq("id", a).eq("profile_id", profile.id);
     return edit(await subsView(admin, profile));
   }
+  if (kind === "cmd") return handleCommand(admin, chatId, profile, `/${a}`);
   if (kind === "vr") {
     const { data: r } = await admin.from("tg_drafts").select("payload, expires_at").eq("id", a).eq("profile_id", profile.id).maybeSingle();
     const f = r?.payload?._voice as VoiceFile | undefined;

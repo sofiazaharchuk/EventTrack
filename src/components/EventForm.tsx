@@ -2,6 +2,7 @@ import { saveEvent } from "@/app/actions";
 import { EVENT_TYPES, STATUSES, MY_ROLES, type EventRow, type TopicLite } from "@/lib/types";
 import { isoToLocalInput } from "@/lib/time";
 import { DupCheck } from "./DupCheck";
+import { TemplatePicker } from "./TemplatePicker";
 
 export function EventForm({ event, topics, selected }: { event?: EventRow; topics: TopicLite[]; selected: string[] }) {
   const e = event;
@@ -10,6 +11,7 @@ export function EventForm({ event, topics, selected }: { event?: EventRow; topic
       {e && <input type="hidden" name="id" value={e.id} />}
       <DupCheck excludeId={e?.id} />
       <div className="card grid">
+        {!e && <TemplatePicker />}
         <div><label>Назва *</label><input name="title" required defaultValue={e?.title} /></div>
         <div><label>Опис</label><textarea name="description" defaultValue={e?.description ?? ""} /></div>
         <div className="grid g3">

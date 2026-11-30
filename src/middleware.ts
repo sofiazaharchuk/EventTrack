@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { supaUrl, supaKey } from "@/lib/supabase/env";
 
 // Сторінки без входу: логін, callback, вебхук бота, ICS-підписка (секретний токен), cron (Bearer).
-const PUBLIC_PREFIXES = ["/login", "/auth", "/api/telegram", "/api/calendar", "/api/cron", "/api/health", "/p/"];
+const PUBLIC_PREFIXES = ["/login", "/welcome", "/privacy", "/terms", "/status", "/auth", "/api/telegram", "/api/calendar", "/api/cron", "/api/health", "/p/"];
 
 export async function middleware(req: NextRequest) {
   let res = NextResponse.next({ request: req });
@@ -48,7 +48,7 @@ export async function middleware(req: NextRequest) {
 
   if (!user && !isPublic) {
     const url = req.nextUrl.clone();
-    url.pathname = "/login";
+    url.pathname = path === "/" ? "/welcome" : "/login"; // новим відвідувачам — лендинг, решті — вхід
     url.search = "";
     return NextResponse.redirect(url);
   }

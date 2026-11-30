@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { requestPasswordReset, signInGoogle, signInPassword, signUpPassword } from "../actions";
+import { requestPasswordReset, signIn, signInGoogle, signInPassword, signUpPassword } from "../actions";
 
 const ERRORS: Record<string, string> = {
   creds: "Невірна пошта або пароль.",
@@ -7,6 +7,7 @@ const ERRORS: Record<string, string> = {
   short: "Пароль має містити щонайменше 8 символів.",
   exists: "Акаунт з такою поштою вже існує — увійди.",
   signup: "Не вдалося створити акаунт.",
+  send: "Не вдалося надіслати лист. Спробуй пізніше або увійди з паролем чи через Google.",
   link: "Посилання застаріло або вже використане. Запроси нове.",
   google: "Вхід через Google не вдався або ще не налаштований (інструкція — у README, розділ «Вхід через Google»).",
 };
@@ -19,6 +20,7 @@ export default async function Login({
   const sp = await searchParams;
   const register = sp.mode === "register";
   const reset = sp.mode === "reset";
+  const magic = sp.mode === "magic";
 
   const Error_ = sp.error ? (
     <div className="small" style={{ color: "var(--danger)" }}>
@@ -40,7 +42,19 @@ export default async function Login({
           </div>
         )}
 
-        {reset ? (
+        {magic ? (
+          <form action={signIn} className="grid">
+            <p className="small muted">Вкажи пошту — ми надішлемо посилання, яке входить в акаунт без пароля.</p>
+            {sp.info === "sent" && <div className="notice small">Лист надіслано. Відкрий його на цьому ж пристрої й натисни посилання (перевір «Спам»).</div>}
+            <div>
+              <label htmlFor="email">Електронна пошта</label>
+              <input id="email" name="email" type="email" required autoFocus placeholder="you@example.com" />
+            </div>
+            {Error_}
+            <button className="btn primary">Надіслати посилання</button>
+            <p className="small"><Link href="/login">← Назад до входу</Link></p>
+          </form>
+        ) : reset ? (
           <form action={requestPasswordReset} className="grid">
             <p className="small muted">Вкажи пошту акаунта — посилання для нового пароля прийде в підключений Telegram-бот.</p>
             <div>
@@ -81,11 +95,16 @@ export default async function Login({
                   Немає акаунта? <Link href="/login?mode=register">Зареєструватись</Link>
                   {" · "}
                   <Link href="/login?mode=reset">Забув пароль?</Link>
+                  {" · "}
+                  <Link href="/login?mode=magic">Вхід за посиланням з пошти</Link>
                 </>
               )}
             </p>
           </>
         )}
+        <p className="small muted" style={{ marginTop: 14, textAlign: "center" }}>
+          Входячи, ти погоджуєшся з <Link href="/terms">умовами</Link> та <Link href="/privacy">політикою конфіденційності</Link>.
+        </p>
       </div>
     </main>
   );

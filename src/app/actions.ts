@@ -26,17 +26,17 @@ const dt = (fd: FormData, k: string) => {
 
 // ---------- Авторизація ----------
 export async function signIn(fd: FormData) {
+  // вхід за посиланням з пошти (magic link). Для надійної доставки налаштуй SMTP (наприклад Resend) у Supabase → Authentication → SMTP.
   const email = String(fd.get("email") ?? "").trim().toLowerCase();
-  if (!/^\S+@\S+\.\S+$/.test(email)) redirect("/login?error=email");
-  const h = await headers();
-  const origin = process.env.NEXT_PUBLIC_APP_URL || `https://${h.get("host")}`;
+  if (!/^\S+@\S+\.\S+$/.test(email)) redirect("/login?mode=magic&error=email");
+  if (!emailAllowed(email)) redirect(`/login?mode=magic&error=signup&msg=${encodeURIComponent("Цієї пошти нема в списку дозволених.")}`);
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithOtp({
     email,
-    options: { emailRedirectTo: `${origin}/auth/callback` },
+    options: { emailRedirectTo: `${await appOrigin()}/auth/callback` },
   });
-  if (error) redirect("/login?error=send");
-  redirect("/login?sent=1");
+  if (error) redirect(`/login?mode=magic&error=send&msg=${encodeURIComponent(error.message)}`);
+  redirect("/login?mode=magic&info=sent");
 }
 
 // Тимчасова авторизація: пошта + пароль, без листів (лист-посилання залишено вище на потім).
@@ -449,7 +449,40 @@ export async function saveGoals(fd: FormData) {
   const raw = String(fd.get("goal_hours") ?? "").trim();
   const n = raw ? Math.round(Number(raw)) : null;
   const goal = n !== null && isFinite(n) && n > 0 && n <= 5000 ? n : null;
-  await supabase.from("profiles").update({ goal_hours: goal, weekly_digest: fd.get("weekly_digest") === "on" }).eq("id", user.id);
+  const base = { goal_hours: goal, weekly_digest: fd.get("weekly_digest") === "on" };
+  const { error } = await supabase.from("profiles").update({ ...base, email_reminders: fd.get("email_reminders") === "on" }).eq("id", user.id);
+  if (error) await supabase.from("profiles").update(base).eq("id", user.id); // колонки ще нема (не виконано supabase/v9.sql)
   revalidatePath("/settings");
   revalidatePath("/");
+}
+
+
+// ---------- Обговорення та «хто йде» (спільні простори) ----------
+export async function addComment(fd: FormData) {
+  const { supabase, user, workspace } = await getCtx();
+  const eventId = String(fd.get("event_id") ?? "");
+  const body = String(fd.get("body") ?? "").trim().slice(0, 2000);
+  if (!eventId || !body) return;
+  const { data: ev } = await supabase.from("events").select("id").eq("id", eventId).eq("workspace_id", workspace.id).maybeSingle();
+  if (!ev) throw new Error("Захід не знайдено");
+  const { error } = await supabase.from("event_comments").insert({ event_id: eventId, user_id: user.id, body });
+  if (error) throw new Error(error.message);
+  revalidatePath(`/events/${eventId}`);
+}
+
+export async function deleteComment(fd: FormData) {
+  const { supabase } = await getCtx();
+  await supabase.from("event_comments").delete().eq("id", String(fd.get("id") ?? ""));
+  revalidatePath(`/events/${String(fd.get("event_id") ?? "")}`);
+}
+
+export async function toggleGoing(fd: FormData) {
+  const { supabase, user, workspace } = await getCtx();
+  const eventId = String(fd.get("event_id") ?? "");
+  const { data: ev } = await supabase.from("events").select("id").eq("id", eventId).eq("workspace_id", workspace.id).maybeSingle();
+  if (!ev) throw new Error("Захід не знайдено");
+  const { data: mine } = await supabase.from("event_going").select("event_id").eq("event_id", eventId).eq("user_id", user.id).maybeSingle();
+  if (mine) await supabase.from("event_going").delete().eq("event_id", eventId).eq("user_id", user.id);
+  else await supabase.from("event_going").insert({ event_id: eventId, user_id: user.id });
+  revalidatePath(`/events/${eventId}`);
 }

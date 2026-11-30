@@ -39,6 +39,8 @@ export const editMessage = (chat_id: number, message_id: number, text: string, k
     reply_markup: { inline_keyboard: keyboard ?? [] },
   });
 
+export const deleteMessage = (chat_id: number, message_id: number) => tg("deleteMessage", { chat_id, message_id });
+
 export const answerCallback = (id: string, text?: string) =>
   tg("answerCallbackQuery", { callback_query_id: id, ...(text ? { text } : {}) });
 

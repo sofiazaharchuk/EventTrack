@@ -71,9 +71,10 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         <form action={saveGoals} className="grid g3" style={{ alignItems: "end" }}>
           <div><label>Ціль: годин навчання на рік</label><input type="number" name="goal_hours" min={1} max={5000} defaultValue={profile?.goal_hours ?? ""} placeholder="наприклад, 100" /></div>
           <label className="row" style={{ gap: 8 }}><input type="checkbox" name="weekly_digest" defaultChecked={profile?.weekly_digest ?? true} style={{ width: "auto" }} /> Щопонеділка надсилати в Telegram огляд тижня</label>
+          <label className="row" style={{ gap: 8 }}><input type="checkbox" name="email_reminders" defaultChecked={(profile as any)?.email_reminders ?? false} style={{ width: "auto" }} /> Дублювати нагадування на пошту</label>
           <button className="btn primary">Зберегти</button>
         </form>
-        <p className="small muted" style={{ marginTop: 8 }}>Прогрес до цілі видно на головній. Дайджест потребує підключеного Telegram і виконаного <code>supabase/v8.sql</code>.</p>
+        <p className="small muted" style={{ marginTop: 8 }}>Листи потребують <code>RESEND_API_KEY</code> і <code>supabase/v9.sql</code>. Прогрес до цілі видно на головній. Дайджест потребує підключеного Telegram і виконаного <code>supabase/v8.sql</code>.</p>
       </section>
 
       <section className="card" id="portfolio">

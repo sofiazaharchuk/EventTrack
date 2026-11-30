@@ -5,7 +5,7 @@ import { EVENT_TYPES, FILE_KINDS, LINK_KINDS, MY_ROLES, type EventRow, type Topi
 import { fmtDateTime } from "@/lib/time";
 import { googleCalendarUrl } from "@/lib/ics";
 import { FileUploader } from "@/components/FileUploader";
-import { addLink, deleteEvent, setEventStatus, deleteFile, deleteLink } from "../../../actions";
+import { addLink, deleteEvent, setEventStatus, deleteFile, deleteLink, addComment, deleteComment, toggleGoing } from "../../../actions";
 import { EventForm } from "@/components/EventForm";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { ExtLink, StatusBadge, TopicChip, Empty } from "@/components/ui";
@@ -15,6 +15,7 @@ const TABS = [
   ["certs", "Сертифікати"],
   ["files", "Матеріали"],
   ["links", "Посилання"],
+  ["discuss", "Обговорення"],
   ["history", "Історія"],
   ["edit", "Редагувати"],
 ] as const;
@@ -28,7 +29,7 @@ export default async function EventPage({
 }) {
   const { id } = await params;
   const tab = (await searchParams).tab ?? "overview";
-  const { supabase, workspace, canEdit } = await getCtx();
+  const { supabase, user, workspace, canEdit } = await getCtx();
 
   const { data } = await supabase
     .from("events")
@@ -52,6 +53,21 @@ export default async function EventPage({
       .limit(50);
     updates = u ?? [];
   }
+
+  // обговорення й «хто йде» (потрібен supabase/v9.sql)
+  let comments: any[] = [];
+  let going: any[] = [];
+  let discussErr = false;
+  if (tab === "discuss") {
+    const [c, g] = await Promise.all([
+      supabase.from("event_comments").select("id,user_id,body,created_at,profiles(display_name,email)").eq("event_id", id).order("created_at", { ascending: true }).limit(200),
+      supabase.from("event_going").select("user_id,profiles(display_name,email)").eq("event_id", id),
+    ]);
+    if (c.error || g.error) discussErr = true;
+    comments = (c.data as any[]) ?? [];
+    going = (g.data as any[]) ?? [];
+  }
+  const who = (p: any) => p?.display_name || (p?.email ? String(p.email).split("@")[0] : "Хтось");
 
   // підписані посилання на файли (годину)
   const signed = new Map<string, string>();
@@ -178,6 +194,44 @@ export default async function EventPage({
 
       {tab === "files" && (
         <div className="card"><h2>📂 Презентації, фото, матеріали</h2><FileList list={others} /><UploadForm kinds={["presentation", "material", "photo", "other"]} /></div>
+      )}
+
+      {tab === "discuss" && (
+        <div className="card">
+          {discussErr ? (
+            <Empty>Обговорення ще не налаштовано: виконай у Supabase → SQL Editor файл <code>supabase/v9.sql</code>.</Empty>
+          ) : (
+            <>
+              <h2>🙋 Хто йде</h2>
+              <div className="row">
+                {going.map((g) => <span key={g.user_id} className="badge registered">{who(g.profiles)}</span>)}
+                {!going.length && <span className="muted small">Поки ніхто не відмітився</span>}
+              </div>
+              <form action={toggleGoing} style={{ marginTop: 10 }}>
+                <input type="hidden" name="event_id" value={id} />
+                <button className="btn">{going.some((g) => g.user_id === user.id) ? "✖ Я не йду" : "🙋 Я йду"}</button>
+              </form>
+              <hr />
+              <h2>💬 Обговорення</h2>
+              {comments.length ? comments.map((c) => (
+                <div key={c.id} style={{ padding: "8px 0", borderBottom: "1px solid var(--line)" }}>
+                  <div className="row between small muted">
+                    <span><b style={{ color: "var(--text)" }}>{who(c.profiles)}</b> · {fmtDateTime(c.created_at)}</span>
+                    {(c.user_id === user.id || canEdit) && (
+                      <form action={deleteComment}><input type="hidden" name="id" value={c.id} /><input type="hidden" name="event_id" value={id} /><button className="btn sm danger" aria-label="Видалити коментар">✕</button></form>
+                    )}
+                  </div>
+                  <div style={{ whiteSpace: "pre-wrap" }}>{c.body}</div>
+                </div>
+              )) : <Empty>Коментарів поки нема</Empty>}
+              <form action={addComment} className="grid noprint" style={{ marginTop: 12 }}>
+                <input type="hidden" name="event_id" value={id} />
+                <textarea name="body" required maxLength={2000} placeholder="Напиши коментар: з ким іти, що взяти, враження…" />
+                <div><button className="btn primary">Надіслати</button></div>
+              </form>
+            </>
+          )}
+        </div>
       )}
 
       {tab === "links" && (

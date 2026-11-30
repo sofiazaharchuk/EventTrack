@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { esc, sendMessage } from "./telegram";
 import { fmtDateTime } from "./time";
+import { sendEmail } from "./email";
 
 type Ev = {
   id: string;
@@ -35,6 +36,7 @@ export async function scheduleReminders(admin: SupabaseClient, ev: Ev) {
   }
   if (ev.registration_deadline && ev.status === "idea") {
     push("deadline", Date.parse(ev.registration_deadline) - 24 * H);
+    push("deadline_soon", Date.parse(ev.registration_deadline) - 3 * H);
   }
   // «після заходу»: нагадати додати сертифікат / результат
   if (end && (ev.status === "registered" || ev.status === "attended")) {
@@ -50,6 +52,7 @@ const TEXT: Record<string, (t: string, when: string) => string> = {
   day_before: (t, w) => `📅 Завтра: <b>${t}</b>\n${w}`,
   hour_before: (t, w) => `⏰ Через годину: <b>${t}</b>\n${w}`,
   deadline: (t) => `⚠️ Завтра дедлайн реєстрації: <b>${t}</b>`,
+  deadline_soon: (t) => `🔥 Через ~3 години закінчується реєстрація: <b>${t}</b>`,
   followup: (t) => `📎 Як минув захід «<b>${t}</b>»? Додай сертифікат, результат чи матеріали.`,
 };
 
@@ -83,6 +86,16 @@ export async function sendDueReminders(admin: SupabaseClient): Promise<{ process
     const kb = r.kind === "followup"
       ? [[{ text: "✅ Завершено", callback_data: `s:${ev.id}:completed` }, { text: "⏭ Пропустила", callback_data: `s:${ev.id}:missed` }], [{ text: "📄 Відкрити", callback_data: `e:${ev.id}` }]]
       : [[{ text: "📄 Відкрити", callback_data: `e:${ev.id}` }]];
+
+    // копія на пошту — лише тим, хто ввімкнув у Налаштуваннях (потрібні RESEND_API_KEY і supabase/v9.sql)
+    if (process.env.RESEND_API_KEY) {
+      const { data: em, error: emErr } = await admin.from("workspace_members").select("profiles(email, email_reminders)").eq("workspace_id", ev.workspace_id);
+      if (!emErr) {
+        const mails = [...new Set((em ?? []).map((m: any) => (m.profiles?.email_reminders ? m.profiles.email : null)).filter(Boolean))] as string[];
+        const subject = text.replace(/<[^>]+>/g, "").split("\n")[0].slice(0, 120);
+        for (const to of mails) await sendEmail(to, subject, `<p>${text.replace(/\n/g, "<br>")}</p>${link ? `<p><a href="${link.trim()}">Відкрити в EventLog</a></p>` : ""}`);
+      }
+    }
 
     for (const chat of chats) {
       try {
