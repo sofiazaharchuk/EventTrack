@@ -366,3 +366,32 @@ input, select, textarea, button { max-width: 100%; }
 .auth h1.authlogo { display: flex; align-items: center; gap: 10px; background: none; color: inherit; }
 .auth h1.authlogo img { border-radius: 9px; flex: none; }
 .auth h1.authlogo span { background: linear-gradient(90deg, var(--brand), var(--brand-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+/* v9: палітра команд, дошка, досягнення */
+.palbtn { width: 100%; display: flex; align-items: center; gap: 6px; justify-content: flex-start; margin-bottom: 10px; }
+.palbtn kbd { margin-left: auto; font-size: 10px; opacity: .6; border: 1px solid var(--border, #e5e7eb); border-radius: 5px; padding: 1px 5px; }
+@media (max-width: 800px) { .palbtn { width: auto; margin: 0; padding: 6px 9px; } .palbtn .lbl, .palbtn kbd { display: none; } }
+.cp-back { position: fixed; inset: 0; z-index: 100; background: rgba(8, 10, 20, .55); display: grid; place-items: start center; padding-top: 12vh; }
+.cp { width: min(560px, calc(100vw - 24px)); background: var(--card); border: 1px solid var(--border, #e5e7eb); border-radius: 16px; box-shadow: 0 24px 60px rgba(0, 0, 0, .35); overflow: hidden; }
+.cp > input { width: 100%; border: 0; border-bottom: 1px solid var(--border, #e5e7eb); border-radius: 0; padding: 16px 18px; font-size: 16px; background: transparent; outline: none; }
+.cp-list { max-height: 50vh; overflow: auto; padding: 6px; }
+.cp-item { display: flex; gap: 10px; align-items: center; width: 100%; text-align: left; padding: 10px 12px; border: 0; border-radius: 10px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.cp-item.on { background: var(--brand-soft); }
+.cp-l { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-empty { padding: 18px; text-align: center; opacity: .6; }
+.cp-foot { padding: 8px 14px; font-size: 11px; opacity: .55; border-top: 1px solid var(--border, #e5e7eb); }
+.kanban { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; align-items: start; }
+@media (max-width: 1000px) { .kanban { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .kanban { grid-template-columns: minmax(0, 1fr); } }
+.kcol { background: var(--brand-soft); border-radius: 14px; padding: 10px; }
+.kcol h3 { margin: 2px 4px 10px; font-size: 14px; display: flex; justify-content: space-between; }
+.kcount { opacity: .6; font-weight: 600; }
+.kcard { background: var(--card); border: 1px solid var(--border, #e5e7eb); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; display: grid; gap: 4px; }
+.kcard b { overflow-wrap: anywhere; }
+.kcard form { margin-top: 4px; }
+.kempty { font-size: 12px; opacity: .55; padding: 8px 4px; }
+.badges { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 10px; }
+.badge-a { border: 1px solid var(--border, #e5e7eb); border-radius: 12px; padding: 10px 12px; display: grid; gap: 2px; }
+.badge-a.off { opacity: .45; filter: grayscale(.8); }
+.badge-a .bi { font-size: 24px; } .badge-a b { font-size: 13px; } .badge-a span { font-size: 11px; opacity: .75; }
+.badge-a.on { background: var(--brand-soft); border-color: var(--brand); }

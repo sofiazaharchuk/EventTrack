@@ -2,6 +2,7 @@ import Link from "next/link";
 import { getCtx } from "@/lib/workspace";
 import { signOut, switchWorkspace } from "../actions";
 import { NavLinks } from "@/components/NavLinks";
+import { CommandPalette, PaletteButton } from "@/components/CommandPalette";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +13,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <aside className="side">
         <div className="logo"><img src="/icons/favicon-64.png" alt="" width={26} height={26} /><span>EventLog</span></div>
         <nav className="navs" aria-label="Меню"><NavLinks /></nav>
+        <PaletteButton />
         <Link className="btn primary newbtn" href="/events/new"><span className="plus">+</span><span className="lbl"> Новий захід</span></Link>
         <div className="spacer" />
         {workspaces.length > 1 && (
@@ -28,6 +30,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <form action={signOut}><button className="btn sm" style={{ width: "100%" }}>Вийти</button></form>
       </aside>
       <main className="main">{children}</main>
+      <CommandPalette />
     </div>
   );
 }
