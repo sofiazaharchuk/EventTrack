@@ -10,7 +10,7 @@ import { createAdmin } from "@/lib/supabase/admin";
 import { getCtx } from "@/lib/workspace";
 import { scheduleReminders } from "@/lib/reminders";
 import { zonedToIso } from "@/lib/time";
-import { safeUrl } from "@/lib/types";
+import { safeUrl, FILE_KINDS } from "@/lib/types";
 import { sendMessage } from "@/lib/telegram";
 import { isAdminEmail } from "@/lib/errors";
 import { emailAllowed } from "@/lib/allowed";
@@ -239,6 +239,36 @@ export async function uploadFile(fd: FormData) {
     });
   }
   revalidatePath(`/events/${eventId}`);
+}
+
+/** Крок 1 прямого завантаження: браузер вантажить файл у Storage сам (Vercel не пропускає тіло запиту > 4,5 МБ через server action). */
+export async function prepareUpload(eventId: string, fileName: string, size: number) {
+  const { supabase, workspace, canEdit } = await getCtx();
+  if (!canEdit) throw new Error("Немає прав");
+  if (size > 25 * 1024 * 1024) throw new Error(`«${fileName}» більше 25 МБ`);
+  const { data: ev } = await supabase.from("events").select("id").eq("id", eventId).eq("workspace_id", workspace.id).maybeSingle();
+  if (!ev) throw new Error("Захід не знайдено");
+  const safe = fileName.replace(/[^\w.\-]+/g, "_").slice(-120) || "file";
+  const path = `${workspace.id}/${eventId}/${crypto.randomUUID()}-${safe}`;
+  const { data, error } = await supabase.storage.from("event-files").createSignedUploadUrl(path);
+  if (error || !data) throw new Error(error?.message ?? "Не вдалося підготувати завантаження");
+  return { path, token: data.token };
+}
+
+/** Крок 2: після завантаження записуємо файл у БД (перевіряємо, що він справді лежить у Storage). */
+export async function registerUploadedFile(input: { eventId: string; kind: string; path: string; name: string; mime: string; size: number }) {
+  const { supabase, user, workspace, canEdit } = await getCtx();
+  if (!canEdit) throw new Error("Немає прав");
+  if (!input.path.startsWith(`${workspace.id}/${input.eventId}/`)) throw new Error("Некоректний шлях файлу");
+  const { error: nf } = await supabase.storage.from("event-files").createSignedUrl(input.path, 10);
+  if (nf) throw new Error("Файл не знайдено в сховищі");
+  const kind = Object.keys(FILE_KINDS).includes(input.kind) ? input.kind : "other";
+  const { error } = await supabase.from("event_files").insert({
+    event_id: input.eventId, kind, storage_path: input.path, file_name: input.name.slice(0, 200),
+    mime: input.mime || null, size: input.size, uploaded_by: user.id,
+  });
+  if (error) throw new Error(error.message);
+  revalidatePath(`/events/${input.eventId}`);
 }
 
 export async function deleteFile(fd: FormData) {

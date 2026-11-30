@@ -4,7 +4,8 @@ import { getCtx } from "@/lib/workspace";
 import { EVENT_TYPES, FILE_KINDS, LINK_KINDS, MY_ROLES, type EventRow, type TopicLite } from "@/lib/types";
 import { fmtDateTime } from "@/lib/time";
 import { googleCalendarUrl } from "@/lib/ics";
-import { addLink, deleteEvent, setEventStatus, deleteFile, deleteLink, uploadFile } from "../../../actions";
+import { FileUploader } from "@/components/FileUploader";
+import { addLink, deleteEvent, setEventStatus, deleteFile, deleteLink } from "../../../actions";
 import { EventForm } from "@/components/EventForm";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { ExtLink, StatusBadge, TopicChip, Empty } from "@/components/ui";
@@ -89,14 +90,7 @@ export default async function EventPage({
     );
 
   const UploadForm = ({ kinds }: { kinds: string[] }) =>
-    canEdit ? (
-      <form action={uploadFile} className="row noprint" style={{ marginTop: 12 }}>
-        <input type="hidden" name="event_id" value={id} />
-        <select name="kind" style={{ width: "auto" }}>{kinds.map((k) => <option key={k} value={k}>{FILE_KINDS[k]}</option>)}</select>
-        <input type="file" name="files" multiple required style={{ width: "auto" }} />
-        <button className="btn primary">Завантажити</button>
-      </form>
-    ) : null;
+    canEdit ? <FileUploader eventId={id} kinds={Object.fromEntries(kinds.map((k) => [k, FILE_KINDS[k]]))} /> : null;
 
   return (
     <>

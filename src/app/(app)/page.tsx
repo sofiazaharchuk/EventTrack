@@ -30,12 +30,15 @@ export default async function Home() {
     supabase.from("events").select(SLIM_SELECT).eq("workspace_id", workspace.id).eq("status", "registered")
       .or(`starts_at.lt.${now},and(starts_at.is.null,ends_at.lt.${now})`)
       .order("starts_at", { ascending: false, nullsFirst: false }).limit(8),
-    supabase.from("events").select("starts_at,hours").eq("workspace_id", workspace.id).in("status", ["attended", "completed"]).gte("starts_at", histFrom).limit(2000),
+    supabase.from("events").select("starts_at,ends_at,created_at,hours").eq("workspace_id", workspace.id).in("status", ["attended", "completed"])
+      .or(`starts_at.gte.${histFrom},and(starts_at.is.null,created_at.gte.${histFrom})`).limit(2000),
     supabase.from("profiles").select("goal_hours, telegram_chat_id").eq("id", user.id).maybeSingle(),
   ]);
   const goal: number | null = (profRes.data as any)?.goal_hours ?? null;
   const hasTg = !!(profRes.data as any)?.telegram_chat_id;
-  const hist = (histRes.data ?? []) as { starts_at: string; hours: number | null }[];
+  // дата заходу: початок → кінець → створення (як у звітах), щоб заходи без дати теж потрапляли в графік
+  const hist = ((histRes.data ?? []) as { starts_at: string | null; ends_at: string | null; created_at: string; hours: number | null }[])
+    .map((h) => ({ starts_at: (h.starts_at ?? h.ends_at ?? h.created_at) as string, hours: h.hours }));
   const yearHours = hist.filter((h) => new Date(h.starts_at).getFullYear() === nowD.getFullYear()).reduce((a, h) => a + (Number(h.hours) || 0), 0);
   const months = Array.from({ length: 6 }, (_, i) => {
     const d = new Date(nowD.getFullYear(), nowD.getMonth() - 5 + i, 1);
