@@ -2,7 +2,7 @@ import { getCtx } from "@/lib/workspace";
 import { isAdminEmail } from "@/lib/errors";
 import {
   cancelInvite, createTopic, createWorkspace, deleteTopic, genTelegramCode, inviteMember,
-  changePassword, regenCalendarToken, enablePortfolio, disablePortfolio, removeMember, unlinkTelegram,
+  changePassword, saveGoals, regenCalendarToken, enablePortfolio, disablePortfolio, removeMember, unlinkTelegram,
 } from "../../actions";
 
 const PW_MSG: Record<string, [string, boolean]> = {
@@ -64,6 +64,16 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         <h2>📦 Експорт усіх даних</h2>
         <p className="muted small">ZIP-архів: <code>data.json</code> (усі заходи, теми, посилання, журнал) і папка <code>files</code> з усіма сертифікатами та матеріалами цього простору.</p>
         <a className="btn" href="/api/export/all">⬇️ Завантажити ZIP</a>
+      </section>
+
+      <section className="card" id="goals">
+        <h2>🎯 Цілі та дайджест</h2>
+        <form action={saveGoals} className="grid g3" style={{ alignItems: "end" }}>
+          <div><label>Ціль: годин навчання на рік</label><input type="number" name="goal_hours" min={1} max={5000} defaultValue={profile?.goal_hours ?? ""} placeholder="наприклад, 100" /></div>
+          <label className="row" style={{ gap: 8 }}><input type="checkbox" name="weekly_digest" defaultChecked={profile?.weekly_digest ?? true} style={{ width: "auto" }} /> Щопонеділка надсилати в Telegram огляд тижня</label>
+          <button className="btn primary">Зберегти</button>
+        </form>
+        <p className="small muted" style={{ marginTop: 8 }}>Прогрес до цілі видно на головній. Дайджест потребує підключеного Telegram і виконаного <code>supabase/v8.sql</code>.</p>
       </section>
 
       <section className="card" id="portfolio">

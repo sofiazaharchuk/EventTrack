@@ -65,6 +65,7 @@ npm run typecheck
 - `bot/draftEdit.ts` (чиста `applyEditText`) + `reviseDraftAi`; `draftKeyboard()` у `handler.ts` — єдина клавіатура чернетки (callbacks `ed/edb/at`); awaiting-тип `edit:<draftId>`. Голос: `transcribeAudio` у `ai.ts`. Кандидати для файлу — `rankSimilar` (`dups.ts`), зберігаються в `tg_drafts.attachment.cands`.
 - Портфоліо: `PortfolioView`, `/portfolio`, публічний `/p/[token]` (admin-клієнт, лише завершені, без файлів/нотаток; `/p/` у PUBLIC_PREFIXES). Експорт: `lib/zip.ts` (stored ZIP, потік) + `/api/export/all`.
 - Помилки: `lib/errors.ts` (`logError`, редагування секретів), `instrumentation.ts`, `/errors`, `/api/health`. Не логуй тіла запитів і ключі.
+- v8b: `lib/weekly.ts` (тижневий дайджест з cron), `lib/allowed.ts` (`ALLOWED_EMAILS`), цілі (`profiles.goal_hours`) і графік на головній. Якщо колонок ще нема — запити мовчки повертають null, не падай.
 
 ## Кросплатформність (Windows / macOS / Linux)
 - Скрипти — лише через `npm run`, без `cp`/`rm`/bash; для файлових операцій у скриптах — Node (`scripts/init-env.mjs`). Node ≥ 20.6 (`engines`, `.nvmrc`).

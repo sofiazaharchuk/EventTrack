@@ -353,3 +353,11 @@ input, select, textarea, button { max-width: 100%; }
 .pf-title { font-weight: 600; overflow-wrap: anywhere; }
 @media (max-width: 520px) { .pf-item { grid-template-columns: 1fr; gap: 2px; } }
 @media print { .pf-public { padding: 0; } body { background: #fff !important; color: #000 !important; } }
+
+/* v8: ціль і міні-графік */
+.goalbar { height: 12px; border-radius: 8px; background: var(--brand-soft); margin-top: 10px; overflow: hidden; }
+.goalbar > div { height: 100%; border-radius: 8px; background: linear-gradient(90deg, var(--brand), var(--brand-2)); transition: width .4s; }
+.mchart { display: flex; align-items: flex-end; gap: 10px; height: 130px; margin-top: 10px; }
+.mcol { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; }
+.mbar { width: 100%; max-width: 44px; border-radius: 8px 8px 3px 3px; background: linear-gradient(180deg, var(--brand-2), var(--brand)); }
+.mn { font-size: 12px; font-weight: 700; min-height: 14px; } .ml { font-size: 11px; opacity: .7; }

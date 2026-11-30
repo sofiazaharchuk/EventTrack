@@ -13,6 +13,7 @@ import { zonedToIso } from "@/lib/time";
 import { safeUrl } from "@/lib/types";
 import { sendMessage } from "@/lib/telegram";
 import { isAdminEmail } from "@/lib/errors";
+import { emailAllowed } from "@/lib/allowed";
 
 const s = (fd: FormData, k: string) => {
   const v = String(fd.get(k) ?? "").trim();
@@ -54,6 +55,8 @@ export async function signUpPassword(fd: FormData) {
   const password = String(fd.get("password") ?? "");
   if (!/^\S+@\S+\.\S+$/.test(email)) redirect("/login?mode=register&error=email");
   if (password.length < 8) redirect("/login?mode=register&error=short");
+
+  if (!emailAllowed(email)) redirect(`/login?mode=register&error=signup&msg=${encodeURIComponent("Реєстрація закрита: цієї пошти нема в списку дозволених. Попроси власницю додати її.")}`);
 
   // створюємо вже підтвердженого користувача (email_confirm) — лист не потрібен
   const admin = createAdmin();
@@ -409,4 +412,14 @@ export async function clearErrors() {
   if (!isAdminEmail(user.email)) return;
   await createAdmin().from("app_errors").delete().not("id", "is", null);
   revalidatePath("/errors");
+}
+
+export async function saveGoals(fd: FormData) {
+  const { supabase, user } = await getCtx();
+  const raw = String(fd.get("goal_hours") ?? "").trim();
+  const n = raw ? Math.round(Number(raw)) : null;
+  const goal = n !== null && isFinite(n) && n > 0 && n <= 5000 ? n : null;
+  await supabase.from("profiles").update({ goal_hours: goal, weekly_digest: fd.get("weekly_digest") === "on" }).eq("id", user.id);
+  revalidatePath("/settings");
+  revalidatePath("/");
 }

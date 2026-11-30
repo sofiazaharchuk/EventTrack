@@ -8,12 +8,15 @@ import { ConfirmButton } from "@/components/ConfirmButton";
 import { deleteEvent, setEventStatus } from "../actions";
 
 export default async function Home() {
-  const { supabase, workspace, canEdit } = await getCtx();
+  const { supabase, workspace, canEdit, user } = await getCtx();
   const now = new Date().toISOString();
   const { from, to } = monthBounds(currentYm());
 
   const live = ["cancelled", "missed"];
-  const [upRes, pastRes, ideas, totalRes, month, staleRes] = await Promise.all([
+  const nowD = new Date();
+  const sixAgo = new Date(nowD.getFullYear(), nowD.getMonth() - 5, 1);
+  const histFrom = new Date(Math.min(sixAgo.getTime(), new Date(nowD.getFullYear(), 0, 1).getTime())).toISOString();
+  const [upRes, pastRes, ideas, totalRes, month, staleRes, histRes, profRes] = await Promise.all([
     supabase.from("events").select(SLIM_SELECT).eq("workspace_id", workspace.id)
       .gte("starts_at", now).not("status", "in", `(${live.join(",")})`)
       .order("starts_at", { ascending: true }).limit(5),
@@ -27,7 +30,19 @@ export default async function Home() {
     supabase.from("events").select(SLIM_SELECT).eq("workspace_id", workspace.id).eq("status", "registered")
       .or(`starts_at.lt.${now},and(starts_at.is.null,ends_at.lt.${now})`)
       .order("starts_at", { ascending: false, nullsFirst: false }).limit(8),
+    supabase.from("events").select("starts_at,hours").eq("workspace_id", workspace.id).in("status", ["attended", "completed"]).gte("starts_at", histFrom).limit(2000),
+    supabase.from("profiles").select("goal_hours, telegram_chat_id").eq("id", user.id).maybeSingle(),
   ]);
+  const goal: number | null = (profRes.data as any)?.goal_hours ?? null;
+  const hasTg = !!(profRes.data as any)?.telegram_chat_id;
+  const hist = (histRes.data ?? []) as { starts_at: string; hours: number | null }[];
+  const yearHours = hist.filter((h) => new Date(h.starts_at).getFullYear() === nowD.getFullYear()).reduce((a, h) => a + (Number(h.hours) || 0), 0);
+  const months = Array.from({ length: 6 }, (_, i) => {
+    const d = new Date(nowD.getFullYear(), nowD.getMonth() - 5 + i, 1);
+    const n = hist.filter((h) => { const x = new Date(h.starts_at); return x.getFullYear() === d.getFullYear() && x.getMonth() === d.getMonth(); }).length;
+    return { label: new Intl.DateTimeFormat("uk-UA", { month: "short" }).format(d), n };
+  });
+  const maxM = Math.max(1, ...months.map((m) => m.n));
   const stale = (staleRes.data ?? []) as unknown as EventRow[];
 
   const upcoming = (upRes.data ?? []) as unknown as EventRow[];
@@ -66,6 +81,37 @@ export default async function Home() {
           </div>
         ))}
       </div>
+
+      {canEdit && (totalCount === 0 || !hasTg) && (
+        <section className="card">
+          <h2>🚀 З чого почати</h2>
+          <ol className="small" style={{ margin: "8px 0 0", paddingLeft: 20, lineHeight: 1.9 }}>
+            <li>{totalCount > 0 ? "✅" : "⬜"} <Link href="/events/new">Додай перший захід</Link> — або просто перешли його боту</li>
+            <li>{hasTg ? "✅" : "⬜"} <Link href="/settings">Підключи Telegram-бота</Link> — нагадування і швидке додавання</li>
+            <li>⬜ Встанови сайт як застосунок на телефон (меню браузера → «Установити застосунок»)</li>
+            <li>⬜ <Link href="/settings#goals">Постав ціль</Link> по годинах навчання на рік</li>
+          </ol>
+        </section>
+      )}
+
+      {goal ? (
+        <section className="card">
+          <div className="row between"><h2 style={{ margin: 0 }}>🎯 Ціль на {nowD.getFullYear()} рік</h2><b>{yearHours} / {goal} год</b></div>
+          <div className="goalbar"><div style={{ width: `${Math.min(100, (yearHours / goal) * 100)}%` }} /></div>
+          <p className="small muted" style={{ margin: "6px 0 0" }}>{yearHours >= goal ? "🎉 Ціль виконано!" : `Лишилось ${Math.max(0, goal - yearHours)} год (${Math.round((yearHours / goal) * 100)}%).`}</p>
+        </section>
+      ) : null}
+
+      {months.some((m) => m.n > 0) && (
+        <section className="card">
+          <h2>📈 Завершені заходи за 6 місяців</h2>
+          <div className="mchart">
+            {months.map((m, i) => (
+              <div key={i} className="mcol"><span className="mn">{m.n || ""}</span><div className="mbar" style={{ height: `${Math.max(4, (m.n / maxM) * 100)}%` }} /><span className="ml">{m.label}</span></div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {canEdit && stale.length > 0 && (
         <section className="card list stale">

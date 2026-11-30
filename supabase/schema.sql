@@ -387,3 +387,9 @@ create table if not exists public.app_errors (
 create index if not exists app_errors_created_idx on public.app_errors (created_at desc);
 alter table public.app_errors enable row level security;
 grant select, insert, delete on public.app_errors to service_role;
+
+-- ===== v8: цілі й тижневий дайджест (supabase/v8.sql) =====
+-- v8: цілі, тижневий дайджест у Telegram
+alter table public.profiles add column if not exists goal_hours integer;
+alter table public.profiles add column if not exists weekly_digest boolean not null default true;
+alter table public.profiles add column if not exists last_weekly_at timestamptz;
