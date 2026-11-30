@@ -425,6 +425,16 @@ export async function searchEventsAi(query: string, today: string): Promise<Foun
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("Не задано ні ANTHROPIC_API_KEY, ні GEMINI_API_KEY");
 
+  // Є ключ Tavily → пошук спершу через нього (стабільніше й не їсть жорсткий ліміт Google-пошуку Gemini); Google-пошук — запасний
+  if (process.env.TAVILY_API_KEY) {
+    try {
+      const found = await searchViaWeb(query, today, key);
+      if (found.length) return found;
+    } catch (e: any) {
+      console.error("[search] tavily-шлях не вдався:", String(e?.message ?? e).slice(0, 200));
+    }
+  }
+
   // Google-пошук у безкоштовному Gemini має жорсткі ліміти (429). Якщо він недоступний — пошук робимо самі й даємо ШІ лише впорядкувати результати.
   if (groundingOffUntil < Date.now()) {
     try {

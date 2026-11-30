@@ -439,3 +439,13 @@ input, select, textarea, button { max-width: 100%; }
   .main > .row.between { gap: 8px; }
   .main > .row.between .row { width: 100%; }
 }
+
+/* ---- завантаження кількох файлів ---- */
+.dropzone { display: flex; flex-direction: column; gap: 4px; align-items: center; text-align: center; padding: 18px 14px; border: 2px dashed var(--line); border-radius: var(--radius); background: var(--bg); cursor: pointer; transition: border-color .15s, background .15s; }
+.dropzone:hover, .dropzone.over { border-color: var(--brand); background: var(--brand-soft); }
+.uplist { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+.uprow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+.uprow.ok { border-color: var(--ok); } .uprow.err { border-color: var(--danger); }
+.upname { flex: 1 1 140px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.uperr { flex-basis: 100%; color: var(--danger); }
+@media (max-width: 640px) { .dropzone { padding: 14px 10px; } }
