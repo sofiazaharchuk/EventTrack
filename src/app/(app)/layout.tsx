@@ -13,7 +13,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <aside className="side">
         <div className="logo"><img src="/icons/favicon-64.png" alt="" width={26} height={26} /><span>EventLog</span></div>
         <nav className="navs" aria-label="Меню"><NavLinks /></nav>
-        <PaletteButton />
         <Link className="btn primary newbtn" href="/events/new"><span className="plus">+</span><span className="lbl"> Новий захід</span></Link>
         <div className="spacer" />
         {workspaces.length > 1 && (
@@ -29,7 +28,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <div className="user"><div className="av">{(user.email ?? "?")[0].toUpperCase()}</div><div className="small muted" style={{ wordBreak: "break-all" }}>{user.email}</div></div>
         <form action={signOut}><button className="btn sm" style={{ width: "100%" }}>Вийти</button></form>
       </aside>
-      <main className="main">{children}</main>
+      <main className="main"><PaletteButton />{children}</main>
       <CommandPalette />
     </div>
   );

@@ -84,8 +84,8 @@ export function CommandPalette() {
 
 export function PaletteButton() {
   return (
-    <button type="button" className="btn sm palbtn" onClick={() => window.dispatchEvent(new Event("open-palette"))} aria-label="Пошук">
-      🔍 <span className="lbl">Пошук</span> <kbd>Ctrl K</kbd>
+    <button type="button" className="topsearch" onClick={() => window.dispatchEvent(new Event("open-palette"))} aria-label="Пошук">
+      <span className="ts-i">🔍</span><span className="ts-t">Шукай заходи, розділи, дії…</span><kbd>Ctrl K</kbd>
     </button>
   );
 }

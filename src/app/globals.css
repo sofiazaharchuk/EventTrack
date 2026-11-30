@@ -395,3 +395,18 @@ input, select, textarea, button { max-width: 100%; }
 .badge-a.off { opacity: .45; filter: grayscale(.8); }
 .badge-a .bi { font-size: 24px; } .badge-a b { font-size: 13px; } .badge-a span { font-size: 11px; opacity: .75; }
 .badge-a.on { background: var(--brand-soft); border-color: var(--brand); }
+
+/* v9b: велика верхня пошукова панель + інтерактивна дошка */
+.topsearch { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px 18px; margin: 0 0 18px; border-radius: 14px; border: 1px solid var(--border, #e5e7eb); background: var(--card); color: inherit; font: inherit; font-size: 16px; cursor: text; text-align: left; box-shadow: 0 2px 10px rgba(0, 0, 0, .06); }
+.topsearch:hover { border-color: var(--brand); }
+.topsearch .ts-i { font-size: 18px; } .topsearch .ts-t { flex: 1; opacity: .6; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topsearch kbd { font-size: 11px; opacity: .6; border: 1px solid var(--border, #e5e7eb); border-radius: 6px; padding: 2px 7px; }
+@media (max-width: 800px) { .topsearch { padding: 12px 14px; font-size: 15px; } .topsearch kbd { display: none; } }
+.kcol.over { outline: 2px dashed var(--brand); outline-offset: -2px; }
+.kcard[draggable="true"] { cursor: grab; } .kcard.drag { opacity: .45; }
+.kcard select { width: 100%; font-size: 12px; padding: 5px 8px; }
+.kcard .kbusy { font-size: 11px; opacity: .6; }
+.kanban.k5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 1200px) { .kanban.k5 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 800px) { .kanban.k5 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .kanban.k5 { grid-template-columns: minmax(0, 1fr); } }
