@@ -213,28 +213,76 @@ async function handleMessage(admin: DB, m: any) {
   if (cmd) return handleCommand(admin, chatId, profile, cmd);
   if (text.startsWith("/")) return handleCommand(admin, chatId, profile, text);
 
-  // голосове → текст → звичайний розбір
+  // голосове → текст → пошук / команда / звичайний розбір
   if (m.voice || m.audio) {
     const f = m.voice ?? m.audio;
     if ((f.duration ?? 0) > 180 || (f.file_size ?? 0) > 10_000_000) return sendMessage(chatId, "🎙 Голосове задовге (ліміт — 3 хв). Надішли коротше або текстом.");
-    const note: any = await sendMessage(chatId, "🎙 Розпізнаю голосове…");
-    let said = "";
-    try {
-      said = await withDeadline(transcribeAudio(await downloadFile(f.file_id), f.mime_type ?? "audio/ogg"), 50_000, "розпізнавання не завершилось");
-    } catch (e: any) {
-      const t = `😕 Не вдалося розпізнати голосове (${esc(String(e?.message ?? e).slice(0, 100))}). Спробуй текстом.`;
-      return note?.message_id ? editMessage(chatId, note.message_id, t) : sendMessage(chatId, t);
-    }
-    if (!said) {
-      const t = "🤷 Не почула слів у голосовому. Спробуй ще раз.";
-      return note?.message_id ? editMessage(chatId, note.message_id, t) : sendMessage(chatId, t);
-    }
-    const shown = `🎙 <i>${esc(said.slice(0, 500))}</i>`;
-    if (note?.message_id) await editMessage(chatId, note.message_id, shown);
-    return handleContent(admin, chatId, profile, m, said.slice(0, 4000));
+    return processVoice(admin, chatId, profile, { file_id: f.file_id, mime_type: f.mime_type });
   }
 
   return handleContent(admin, chatId, profile, m, text);
+}
+
+// ---------- голосові повідомлення ----------
+type VoiceFile = { file_id: string; mime_type?: string };
+
+/** Голосові команди без створення чернетки: «що на цьому тижні», «дедлайни», «статистика»… */
+const VOICE_CMDS: Array<[RegExp, string]> = [
+  [/^(?:а |ну )?(?:що|шо|покажи|які)(?![\p{L}]).*тижн/iu, "/week"],
+  [/^(?:а |ну )?(?:які |покажи |що там з |скажи )?(?:мої )?дедлайн/iu, "/deadlines"],
+  [/^(?:покажи |яка |скажи )?(?:мою )?статистик|^скільки.*годин/iu, "/stats"],
+  [/^(?:де |у яких |які |покажи ).*(?:без сертифікат|нема сертифікат)/iu, "/nocert"],
+  [/^(?:які |покажи |що ).*минул/iu, "/done"],
+  [/^(?:покажи |дай )?(?:мої |всі )(?:заходи|курси)$|^список заходів$/iu, "/list"],
+  [/^(?:покажи |дай )?(?:моє |посилання на )?портфоліо$/iu, "/portfolio"],
+];
+const SEARCH_VERB = /^(?:будь ласка[,\s]+)?(?:то |а |ну |слухай[,\s]+)?(?:(?:можеш )?(?:знайди|знайти|пошукай|пошукати|шукай|підбери|підібрати|порадь|є якісь|чи є|де знайти|де є))\s*/iu;
+const FILLER = /(?<![\p{L}])(?:мені|якийсь|якісь|якусь|такий|такі|такого|цей|ці|будь-який|будь|який|яка|які|мої|нам|ще|щось|десь)(?![\p{L}])/giu;
+const EVENT_WORD = /(?<![\p{L}])(?:захід|заходи|заходів|курс\p{L}*|хакатон\p{L}*|конференці\p{L}*|вебінар\p{L}*|олімпіад\p{L}*|воркшоп\p{L}*|мітап\p{L}*|змагання|інтенсив\p{L}*|стажуван\p{L}*|школ\p{L}*|ctf)(?![\p{L}])/iu;
+
+/** Якщо повідомлення — прохання знайти захід, повертає тему (рядок) або "" (тема не названа). Інакше null. */
+function searchIntent(text: string): string | null {
+  const t = text.trim();
+  if (!SEARCH_VERB.test(t) || !EVENT_WORD.test(t)) return null;
+  const topic = t.replace(SEARCH_VERB, "").replace(FILLER, " ").replace(/\s+/g, " ").trim();
+  const rest = topic.replace(new RegExp(EVENT_WORD.source, "giu"), "").replace(/(?<![\p{L}])(?:на|по|з|із|про|для|в|у|і|та|і)(?![\p{L}])/giu, "").replace(/[\s.,!?]+/g, "");
+  return rest.length >= 2 ? topic : ""; // тільки «знайди захід» без теми → перепитаємо
+}
+
+function voiceErrorText(msg: string): string {
+  if (/GEMINI_API_KEY/.test(msg)) return "🔑 Для голосових потрібен <code>GEMINI_API_KEY</code>.";
+  if (/\b429\b|quota|RESOURCE_EXHAUSTED/i.test(msg)) return "⏳ Ліміт безкоштовного Gemini на зараз вичерпано (він оновлюється щохвилини й щодоби). Натисни «Спробувати знову» за хвилину-дві — голосове я збережу.";
+  if (/таймаут|не завершилось/i.test(msg)) return "⌛ Розпізнавання тривало надто довго. Спробуй ще раз — або надішли коротше голосове.";
+  return `😕 Не вдалося розпізнати голосове (${esc(msg.slice(0, 100))}).`;
+}
+
+async function processVoice(admin: DB, chatId: number, profile: Profile, f: VoiceFile, retryRowId?: string) {
+  const note: any = await sendMessage(chatId, "🎙 Слухаю…");
+  const typingTimer = setInterval(() => void typing(chatId), 4000);
+  const show = (t: string, kb?: Keyboard) => (note?.message_id ? editMessage(chatId, note.message_id, t, kb) : sendMessage(chatId, t, kb));
+  let said = "";
+  try {
+    said = await withDeadline(transcribeAudio(await downloadFile(f.file_id), f.mime_type ?? "audio/ogg"), 55_000, "розпізнавання не завершилось");
+  } catch (e: any) {
+    clearInterval(typingTimer);
+    // зберігаємо посилання на голосове, щоб «Спробувати знову» не просило надсилати його ще раз
+    let rowId = retryRowId;
+    if (!rowId) {
+      const { data: row } = await admin.from("tg_drafts").insert({
+        profile_id: profile.id, workspace_id: profile.default_workspace_id, payload: { _voice: f },
+        expires_at: new Date(Date.now() + 3600_000).toISOString(),
+      }).select("id").single();
+      rowId = row?.id;
+    }
+    return show(voiceErrorText(String(e?.message ?? e)) + "\n\nАбо напиши текстом.", rowId ? rows([{ text: "🔄 Спробувати знову", callback_data: `vr:${rowId}` }], MENU_BTN) : rows(MENU_BTN));
+  } finally {
+    clearInterval(typingTimer);
+  }
+  if (retryRowId) await admin.from("tg_drafts").delete().eq("id", retryRowId).eq("profile_id", profile.id);
+  said = said.trim();
+  if (!said) return show("🤷 Не розібрала слів у голосовому. Говори трохи ближче до мікрофона й спробуй ще раз.", rows(MENU_BTN));
+  await show(`🎙 <i>«${esc(said.slice(0, 500))}»</i>`);
+  return handleContent(admin, chatId, profile, {}, said.slice(0, 4000), { fromVoice: true });
 }
 
 // ---------- «🔎 Знайти захід»: ШІ шукає в інтернеті, користувачка обирає й додає ----------
@@ -430,7 +478,7 @@ async function foundToDraft(admin: DB, chatId: number, p: Profile, rowId: string
 }
 
 // ---------- розбір повідомлення ШІ ----------
-async function handleContent(admin: DB, chatId: number, profile: Profile, m: any, text: string) {
+async function handleContent(admin: DB, chatId: number, profile: Profile, m: any, text: string, opts: { fromVoice?: boolean } = {}) {
   // очікуємо запит для пошуку заходів (після «🔎 Знайти захід»)
   if (text && !m.photo && !m.document) {
     const kind = await getAwaiting(admin, profile);
@@ -442,6 +490,19 @@ async function handleContent(admin: DB, chatId: number, profile: Profile, m: any
       if (!wsId) return sendMessage(chatId, "У тебе лише перегляд — додавати заходи не можна.");
       if (kind === "sub") return addSubscription(admin, chatId, profile, wsId, text.slice(0, 200));
       return runSearch(admin, chatId, profile, wsId, text.slice(0, 300));
+    }
+  }
+  // «знайди хакатон з ШІ» / «що на цьому тижні» — і голосом, і текстом, без кнопок
+  if (text && !m.photo && !m.document) {
+    const q = searchIntent(text);
+    if (q !== null) {
+      const wsId = await getEditableWorkspace(admin, profile);
+      if (!wsId) return sendMessage(chatId, "У тебе лише перегляд — додавати заходи не можна.");
+      return q ? runSearch(admin, chatId, profile, wsId, q.slice(0, 300)) : askSearch(admin, chatId, profile, wsId);
+    }
+    if (text.length < 80) {
+      const hit = VOICE_CMDS.find(([re]) => re.test(text));
+      if (hit) return handleCommand(admin, chatId, profile, hit[1]);
     }
   }
   const workspaceId = await getEditableWorkspace(admin, profile);
@@ -933,6 +994,12 @@ async function handleCallback(admin: DB, cb: any) {
   if (kind === "sd") {
     await admin.from("search_subscriptions").delete().eq("id", a).eq("profile_id", profile.id);
     return edit(await subsView(admin, profile));
+  }
+  if (kind === "vr") {
+    const { data: r } = await admin.from("tg_drafts").select("payload, expires_at").eq("id", a).eq("profile_id", profile.id).maybeSingle();
+    const f = r?.payload?._voice as VoiceFile | undefined;
+    if (!r || !f || new Date(r.expires_at) < new Date()) return sendMessage(chatId, "⌛ Голосове застаріло. Надішли його ще раз.");
+    return processVoice(admin, chatId, profile, f, a);
   }
   if (kind === "fn") return askSearch(admin, chatId, profile, await getEditableWorkspace(admin, profile));
   if (kind === "fc") {

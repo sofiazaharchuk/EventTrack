@@ -3,7 +3,6 @@ import { getCtx } from "@/lib/workspace";
 import { queryEvents, summarize, SLIM_SELECT } from "@/lib/queries";
 import { currentYm, monthBounds } from "@/lib/time";
 import { EventItem, Empty } from "@/components/ui";
-import { achievements, type DoneEvent } from "@/lib/achievements";
 import type { EventRow } from "@/lib/types";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { deleteEvent, setEventStatus } from "../actions";
@@ -17,7 +16,7 @@ export default async function Home() {
   const nowD = new Date();
   const sixAgo = new Date(nowD.getFullYear(), nowD.getMonth() - 5, 1);
   const histFrom = new Date(Math.min(sixAgo.getTime(), new Date(nowD.getFullYear(), 0, 1).getTime())).toISOString();
-  const [upRes, pastRes, ideas, totalRes, month, staleRes, histRes, profRes, doneRes] = await Promise.all([
+  const [upRes, pastRes, ideas, totalRes, month, staleRes, histRes, profRes] = await Promise.all([
     supabase.from("events").select(SLIM_SELECT).eq("workspace_id", workspace.id)
       .gte("starts_at", now).not("status", "in", `(${live.join(",")})`)
       .order("starts_at", { ascending: true }).limit(5),
@@ -34,10 +33,7 @@ export default async function Home() {
     supabase.from("events").select("starts_at,ends_at,created_at,hours").eq("workspace_id", workspace.id).in("status", ["attended", "completed"])
       .or(`starts_at.gte.${histFrom},and(starts_at.is.null,created_at.gte.${histFrom})`).limit(2000),
     supabase.from("profiles").select("goal_hours, telegram_chat_id, display_name").eq("id", user.id).maybeSingle(),
-    supabase.from("events").select("hours,type,my_role,event_files(kind)").eq("workspace_id", workspace.id).in("status", ["attended", "completed"]).limit(2000),
   ]);
-  const badges = achievements((doneRes.data ?? []) as unknown as DoneEvent[]);
-  const earned = badges.filter((b) => b.done).length;
   const hourNow = Number(new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hour12: false, timeZone: "Europe/Kyiv" }).format(nowD)) % 24;
   const greet = hourNow < 5 ? "Доброї ночі" : hourNow < 12 ? "Доброго ранку" : hourNow < 18 ? "Добрий день" : "Добрий вечір";
   const dn = (profRes.data as any)?.display_name as string | undefined;
@@ -124,17 +120,6 @@ export default async function Home() {
           </div>
         </section>
       )}
-
-      <section className="card">
-        <div className="row between"><h2 style={{ margin: 0 }}>🏆 Досягнення</h2><span className="small muted">{earned} з {badges.length}</span></div>
-        <div className="badges">
-          {badges.map((b) => (
-            <div key={b.id} className={`badge-a ${b.done ? "on" : "off"}`} title={b.desc}>
-              <span className="bi">{b.icon}</span><b>{b.title}</b><span>{b.done ? "Отримано ✓" : `${b.desc} · ${b.progress}`}</span>
-            </div>
-          ))}
-        </div>
-      </section>
 
       {canEdit && stale.length > 0 && (
         <section className="card list stale">
