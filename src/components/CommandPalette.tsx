@@ -27,14 +27,15 @@ export function CommandPalette() {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (e.target as HTMLElement | null)?.isContentEditable;
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setOpen((o) => !o); }
-      else if (e.key === "/" && !typing) { e.preventDefault(); setOpen(true); }
+      // e.code не залежить від розкладки (в українській «K» = «л»), capture — щоб браузер не перехопив Ctrl+K
+      if ((e.ctrlKey || e.metaKey) && (e.code === "KeyK" || e.key.toLowerCase() === "k")) { e.preventDefault(); e.stopPropagation(); setOpen((o) => !o); }
+      else if ((e.code === "Slash" || e.key === "/") && !typing && !e.ctrlKey && !e.metaKey) { e.preventDefault(); setOpen(true); }
       else if (e.key === "Escape") setOpen(false);
     };
     const onOpen = () => setOpen(true);
-    window.addEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
     window.addEventListener("open-palette", onOpen);
-    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("open-palette", onOpen); };
+    return () => { window.removeEventListener("keydown", onKey, true); window.removeEventListener("open-palette", onOpen); };
   }, []);
 
   useEffect(() => { if (open) { setQ(""); setFound([]); setSel(0); setTimeout(() => input.current?.focus(), 30); } }, [open]);
@@ -71,14 +72,25 @@ export function CommandPalette() {
         <div className="cp-list">
           {list.length === 0 && <div className="cp-empty">Нічого не знайдено</div>}
           {list.map((it, i) => (
-            <button key={it.key} className={`cp-item${i === sel ? " on" : ""}`} onMouseEnter={() => setSel(i)} onClick={() => go(it)}>
-              <span>{it.icon}</span><span className="cp-l">{it.label}</span>
-            </button>
+            <div key={it.key}>
+              {i === 0 && found.length > 0 && <div className="cp-sec">Заходи</div>}
+              {i === found.length && acts.length > 0 && <div className="cp-sec">{found.length ? "Розділи й дії" : q ? "Розділи й дії" : "Швидкі дії"}</div>}
+              <button className={`cp-item${i === sel ? " on" : ""}`} onMouseEnter={() => setSel(i)} onClick={() => go(it)}>
+                <span className="cp-ic">{it.icon}</span><span className="cp-l">{it.label}</span>
+                {i === sel && <kbd>↵</kbd>}
+              </button>
+            </div>
           ))}
         </div>
         <div className="cp-foot">↑↓ вибір · Enter відкрити · Esc закрити</div>
       </div>
     </div>
+  );
+}
+
+export function PaletteIcon() {
+  return (
+    <button type="button" className="hdsearch" onClick={() => window.dispatchEvent(new Event("open-palette"))} aria-label="Пошук">🔍</button>
   );
 }
 

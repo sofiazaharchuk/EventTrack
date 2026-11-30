@@ -410,3 +410,32 @@ input, select, textarea, button { max-width: 100%; }
 @media (max-width: 1200px) { .kanban.k5 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 800px) { .kanban.k5 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .kanban.k5 { grid-template-columns: minmax(0, 1fr); } }
+
+/* v9c: компактний пошук, красивіша палітра, охайна шапка на телефоні */
+.topsearch { width: 100%; max-width: 440px; padding: 10px 16px; margin: 0 0 20px; border-radius: 999px; font-size: 14px; box-shadow: none; background: var(--card); }
+.topsearch:hover { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
+.topsearch .ts-i { font-size: 15px; opacity: .8; }
+.hdsearch { display: none; }
+.cp-back { backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
+.cp { border-radius: 18px; }
+.cp > input { font-size: 17px; padding: 18px 20px; }
+.cp-sec { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; opacity: .5; padding: 10px 12px 4px; }
+.cp-ic { width: 30px; height: 30px; border-radius: 9px; background: var(--brand-soft); display: grid; place-items: center; flex: none; font-size: 15px; }
+.cp-item { padding: 8px 10px; }
+.cp-item kbd { margin-left: auto; font-size: 11px; opacity: .6; border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; }
+@media (max-width: 800px) {
+  .topsearch { display: none; }
+  .hdsearch { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: inherit; font-size: 17px; margin-left: auto; cursor: pointer; flex: none; }
+  .side { padding: calc(8px + env(safe-area-inset-top)) 12px 8px; min-height: 56px; gap: 10px; box-shadow: 0 1px 8px rgba(0, 0, 0, .06); }
+  .side .newbtn { margin: 0 !important; width: 40px; height: 40px; padding: 0 !important; border-radius: 12px; display: grid; place-items: center; flex: none; }
+  .side .newbtn .plus { font-size: 22px; }
+  .side form select { max-width: 110px; }
+  .cp-back { padding-top: 7vh; }
+  .hero { padding: 18px; border-radius: 16px; }
+  .hero .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .hero .btn { margin-top: 10px; width: 100%; padding-inline: 8px; font-size: 14px; }
+  .stat-card { padding: 12px; }
+  .card h2 { font-size: 17px; }
+  .main > .row.between { gap: 8px; }
+  .main > .row.between .row { width: 100%; }
+}
