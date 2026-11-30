@@ -20,6 +20,7 @@ export default function manifest(): MetadataRoute.Manifest {
     shortcuts: [
       { name: "Новий захід", short_name: "Новий", url: "/events/new", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
       { name: "Календар", short_name: "Календар", url: "/calendar", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
+      { name: "Портфоліо", short_name: "Портфоліо", url: "/portfolio", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
     ],
   };
 }

@@ -30,7 +30,7 @@ export default async function Login({
   return (
     <main className="auth">
       <div className="card">
-        <h1>📅 EventLog</h1>
+        <h1 className="authlogo"><img src="/icons/favicon-64.png" alt="" width={34} height={34} /><span>EventLog</span></h1>
         <p className="muted">Усі твої заходи, курси та сертифікати в одному місці.</p>
 
         {sp.info === "reset" && (

@@ -361,3 +361,8 @@ input, select, textarea, button { max-width: 100%; }
 .mcol { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; }
 .mbar { width: 100%; max-width: 44px; border-radius: 8px 8px 3px 3px; background: linear-gradient(180deg, var(--brand-2), var(--brand)); }
 .mn { font-size: 12px; font-weight: 700; min-height: 14px; } .ml { font-size: 11px; opacity: .7; }
+
+/* v8b: логотип на сторінці входу (емодзі з прозорим кольором давало фіолетовий квадрат) */
+.auth h1.authlogo { display: flex; align-items: center; gap: 10px; background: none; color: inherit; }
+.auth h1.authlogo img { border-radius: 9px; flex: none; }
+.auth h1.authlogo span { background: linear-gradient(90deg, var(--brand), var(--brand-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
