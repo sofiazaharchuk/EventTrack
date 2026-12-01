@@ -3,6 +3,7 @@ import { EVENT_TYPES, STATUSES, MY_ROLES, type EventRow, type TopicLite } from "
 import { isoToLocalInput } from "@/lib/time";
 import { DupCheck } from "./DupCheck";
 import { TemplatePicker } from "./TemplatePicker";
+import { AiFill } from "./AiFill";
 
 export function EventForm({ event, topics, selected }: { event?: EventRow; topics: TopicLite[]; selected: string[] }) {
   const e = event;
@@ -10,6 +11,7 @@ export function EventForm({ event, topics, selected }: { event?: EventRow; topic
     <form action={saveEvent} className="grid">
       {e && <input type="hidden" name="id" value={e.id} />}
       <DupCheck excludeId={e?.id} />
+      {!e && <AiFill topics={topics.map((t) => ({ id: t.id, name: t.name }))} />}
       <div className="card grid">
         {!e && <TemplatePicker />}
         <div><label>Назва *</label><input name="title" required defaultValue={e?.title} /></div>

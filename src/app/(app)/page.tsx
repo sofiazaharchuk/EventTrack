@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { getCtx } from "@/lib/workspace";
 import { queryEvents, summarize, SLIM_SELECT } from "@/lib/queries";
-import { currentYm, monthBounds } from "@/lib/time";
+import { currentYm, monthBounds, ymd, fmtDateTime } from "@/lib/time";
 import { EventItem, Empty } from "@/components/ui";
 import type { EventRow } from "@/lib/types";
 import { ConfirmButton } from "@/components/ConfirmButton";
@@ -59,6 +59,12 @@ export default async function Home() {
   const totalCount = totalRes.count ?? 0;
   const sm = summarize(month);
 
+  // найближчий захід і відлік у календарних днях (за київським часом)
+  const next = upcoming.find((e) => e.starts_at);
+  const dayDiff = next?.starts_at ? Math.round((Date.parse(ymd(next.starts_at) + "T00:00:00Z") - Date.parse(ymd(nowD) + "T00:00:00Z")) / 86_400_000) : null;
+  const plural = (n: number) => (n % 10 === 1 && n % 100 !== 11 ? "день" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "дні" : "днів");
+  const countdown = dayDiff === null ? "" : dayDiff <= 0 ? "сьогодні" : dayDiff === 1 ? "завтра" : `через ${dayDiff} ${plural(dayDiff)}`;
+
   const stats = [
     { icon: "📅", cls: "ic-blue", n: sm.total, label: "заходів цього місяця" },
     { icon: "⏱", cls: "ic-violet", n: sm.hours, label: "годин цього місяця" },
@@ -68,13 +74,23 @@ export default async function Home() {
 
   return (
     <>
-      <div className="hero">
-        <h1>{greet}{who ? `, ${who}` : ""} 👋</h1>
-        <p>{workspace.name} · усього заходів: {totalCount}</p>
-        <div className="row" style={{ gap: 8 }}>
-          {canEdit && <Link className="btn" href="/events/new">+ Додати захід</Link>}
-          <Link className="btn" href="/reports">📊 Звіт за період</Link>
+      <div className="hero hero-split">
+        <div className="hero-main">
+          <h1>{greet}{who ? `, ${who}` : ""} 👋</h1>
+          <p>{workspace.name} · усього заходів: {totalCount}</p>
+          <div className="row" style={{ gap: 8 }}>
+            {canEdit && <Link className="btn" href="/events/new">+ Додати захід</Link>}
+            <Link className="btn" href="/reports">📊 Звіт за період</Link>
+          </div>
         </div>
+        {next && (
+          <Link href={`/events/${next.id}`} className="nextup">
+            <span className="nu-k">Найближчий захід</span>
+            <b className="nu-t">{next.title}</b>
+            <span className="nu-d">{fmtDateTime(next.starts_at)}{next.is_online ? " · онлайн" : next.location ? ` · ${next.location}` : ""}</span>
+            <span className="nu-c">{countdown}</span>
+          </Link>
+        )}
       </div>
 
       <div className="grid g3" style={{ marginBottom: 18 }}>

@@ -9,7 +9,9 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdmin } from "@/lib/supabase/admin";
 import { getCtx } from "@/lib/workspace";
 import { scheduleReminders } from "@/lib/reminders";
-import { zonedToIso } from "@/lib/time";
+import { zonedToIso, isoToLocalInput } from "@/lib/time";
+import { parseMessage } from "@/lib/ai";
+import { extractUrls, fetchPage } from "@/lib/web";
 import { safeUrl, FILE_KINDS } from "@/lib/types";
 import { sendMessage } from "@/lib/telegram";
 import { isAdminEmail } from "@/lib/errors";
@@ -485,4 +487,78 @@ export async function toggleGoing(fd: FormData) {
   if (mine) await supabase.from("event_going").delete().eq("event_id", eventId).eq("user_id", user.id);
   else await supabase.from("event_going").insert({ event_id: eventId, user_id: user.id });
   revalidatePath(`/events/${eventId}`);
+}
+
+
+// ---------- ШІ-заповнення форми нового заходу на сайті ----------
+export type PrefillResult =
+  | { ok: true; fields: Record<string, string | boolean>; topics: string[]; note?: string }
+  | { ok: false; error: string };
+
+const toLocalInput = (v: string): string | null => {
+  if (!/^\d{4}-\d\d-\d\d/.test(v)) return null;
+  if (/Z|[+-]\d\d:\d\d$/.test(v)) return isoToLocalInput(new Date(v).toISOString());
+  return v.length <= 10 ? `${v}T00:00` : v.slice(0, 16);
+};
+
+/** Вставляєш текст афіші, повідомлення чи посилання — ШІ повертає поля для форми (нічого не зберігає). */
+export async function prefillFromText(text: string): Promise<PrefillResult> {
+  const { supabase, workspace, canEdit } = await getCtx();
+  if (!canEdit) return { ok: false, error: "Немає прав додавати заходи." };
+  const t = String(text ?? "").trim().slice(0, 6000);
+  if (t.length < 3) return { ok: false, error: "Встав текст або посилання." };
+
+  const urls = extractUrls(t).slice(0, 3);
+  const pages = (await Promise.all(urls.map(fetchPage))).filter((p): p is NonNullable<typeof p> => !!p);
+  const { data: topicRows } = await supabase.from("topics").select("name").eq("workspace_id", workspace.id);
+
+  const out: Record<string, string | boolean> = {};
+  const set = (k: string, v: unknown) => { if (v !== null && v !== undefined && v !== "") out[k] = typeof v === "boolean" ? v : String(v); };
+  let topics: string[] = [];
+  let note: string | undefined;
+
+  try {
+    const draft = await parseMessage({ text: t, pages, events: [], topics: (topicRows ?? []).map((x: any) => x.name) });
+    if (draft.action === "ignore") return { ok: false, error: draft.summary || "Не знайшла в тексті заходу. Додай назву й дату." };
+    const f = draft.fields;
+    set("title", f.title); set("description", f.description?.slice(0, 1500)); set("type", f.type); set("status", f.status); set("my_role", f.my_role);
+    for (const k of ["starts_at", "ends_at", "registration_deadline"] as const) { const v = f[k] ? toLocalInput(String(f[k])) : null; if (v) set(k, v); }
+    set("is_online", f.is_online); set("location", f.location); set("url", f.url); set("registration_url", f.registration_url);
+    set("drive_url", f.drive_url); set("published_url", f.published_url); set("hours", f.hours); set("result", f.result); set("notes", f.notes);
+    for (const l of draft.links ?? []) {
+      if (l.kind === "drive" && !out.drive_url) set("drive_url", l.url);
+      if (l.kind === "published" && !out.published_url) set("published_url", l.url);
+      if (l.kind === "registration" && !out.registration_url) set("registration_url", l.url);
+    }
+    topics = draft.topics ?? [];
+  } catch (e: any) {
+    // ШІ недоступний — хоча б назва зі сторінки й посилання
+    const msg = String(e?.message ?? e).slice(0, 90);
+    set("title", pages[0]?.title || t.split("\n")[0].slice(0, 120));
+    set("url", urls[0]);
+    note = `ШІ зараз недоступний (${msg}), тому заповнено лише назву й посилання.`;
+  }
+  if (!out.title) return { ok: false, error: "Не вдалося визначити назву заходу. Додай її вручну." };
+  return { ok: true, fields: out, topics, note };
+}
+
+// ---------- Дублювання заходу (для регулярних подій) ----------
+export async function duplicateEvent(fd: FormData) {
+  const { supabase, user, workspace, canEdit } = await getCtx();
+  if (!canEdit) throw new Error("Немає прав");
+  const id = String(fd.get("id") ?? "");
+  const { data: src, error } = await supabase.from("events").select("*").eq("id", id).eq("workspace_id", workspace.id).single();
+  if (error || !src) throw new Error("Захід не знайдено");
+  const copy = {
+    title: `${src.title} (копія)`, description: src.description, type: src.type, my_role: src.my_role,
+    is_online: src.is_online, location: src.location, url: src.url, registration_url: src.registration_url, hours: src.hours,
+    status: "idea", starts_at: null, ends_at: null, registration_deadline: null,
+  };
+  const { data: created, error: insErr } = await supabase.from("events").insert({ ...copy, workspace_id: workspace.id, created_by: user.id, source: "web" }).select("id").single();
+  if (insErr || !created) throw new Error(insErr?.message ?? "Не вдалося створити копію");
+  const { data: tps } = await supabase.from("event_topics").select("topic_id").eq("event_id", id);
+  if (tps?.length) await supabase.from("event_topics").insert(tps.map((x: any) => ({ event_id: created.id, topic_id: x.topic_id })));
+  await supabase.from("event_updates").insert({ event_id: created.id, user_id: user.id, source: "web", summary: "Створено як копію" });
+  revalidatePath("/", "layout");
+  redirect(`/events/${created.id}?tab=edit`);
 }

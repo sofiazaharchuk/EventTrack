@@ -3,6 +3,7 @@ import { getCtx } from "@/lib/workspace";
 import { signOut } from "../actions";
 import { NavLinks } from "@/components/NavLinks";
 import { WorkspaceSwitch } from "@/components/WorkspaceSwitch";
+import { Shortcuts } from "@/components/Shortcuts";
 import { CommandPalette, PaletteButton, PaletteIcon } from "@/components/CommandPalette";
 
 export const dynamic = "force-dynamic";
@@ -23,6 +24,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       </aside>
       <main className="main"><PaletteButton />{children}</main>
       <CommandPalette />
+      <Shortcuts />
     </div>
   );
 }

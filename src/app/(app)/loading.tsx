@@ -1,14 +1,12 @@
 export default function Loading() {
   return (
-    <div aria-busy="true">
-      <div className="skel" style={{ height: 120, borderRadius: 16, marginBottom: 18 }} />
+    <div aria-busy="true" aria-label="Завантаження">
+      <div className="sk sk-search" />
+      <div className="sk sk-hero" />
       <div className="grid g3" style={{ marginBottom: 18 }}>
-        {[0, 1, 2].map((i) => <div key={i} className="skel" style={{ height: 78, borderRadius: 14 }} />)}
+        {[0, 1, 2, 3].map((i) => <div key={i} className="sk sk-stat" />)}
       </div>
-      <div className="grid g2">
-        <div className="skel" style={{ height: 240, borderRadius: 14 }} />
-        <div className="skel" style={{ height: 240, borderRadius: 14 }} />
-      </div>
+      <div className="sk sk-card" />
     </div>
   );
 }

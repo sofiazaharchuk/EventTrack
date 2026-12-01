@@ -5,7 +5,7 @@ import { EVENT_TYPES, FILE_KINDS, LINK_KINDS, MY_ROLES, type EventRow, type Topi
 import { fmtDateTime } from "@/lib/time";
 import { googleCalendarUrl } from "@/lib/ics";
 import { FileUploader } from "@/components/FileUploader";
-import { addLink, deleteEvent, setEventStatus, deleteFile, deleteLink, addComment, deleteComment, toggleGoing } from "../../../actions";
+import { addLink, deleteEvent, setEventStatus, deleteFile, deleteLink, addComment, deleteComment, toggleGoing, duplicateEvent } from "../../../actions";
 import { EventForm } from "@/components/EventForm";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { ExtLink, StatusBadge, TopicChip, Empty } from "@/components/ui";
@@ -136,6 +136,12 @@ export default async function EventPage({
             <form action={setEventStatus}>
               <input type="hidden" name="id" value={id} /><input type="hidden" name="status" value="attended" />
               <button className="btn">🎟 Відвідано</button>
+            </form>
+          )}
+          {canEdit && (
+            <form action={duplicateEvent}>
+              <input type="hidden" name="id" value={id} />
+              <button className="btn" title="Створити копію (для регулярних заходів): без дат і файлів">⧉ Дублювати</button>
             </form>
           )}
           {canEdit && (
