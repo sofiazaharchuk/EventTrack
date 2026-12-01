@@ -529,3 +529,87 @@ input, select, textarea { border-radius: 12px; }
 .auth .btn.primary:hover { background: #93adff; }
 .auth a { color: #9fbaff; }
 .auth .notice { background: rgba(122, 155, 255, .12); border-color: rgba(122, 155, 255, .3); }
+
+/* ====================== v11: адаптивність (телефон, планшет, великі екрани) ====================== */
+.shell { min-height: 100vh; min-height: 100dvh; }
+.side { height: 100vh; height: 100dvh; overflow-y: auto; scrollbar-width: none; }
+.side::-webkit-scrollbar { display: none; }
+.side .logo { display: flex; align-items: center; gap: 9px; }
+.mobile-only { display: none; }
+
+/* перемикач простору: на широких екранах — звичайний список */
+.wsw { position: relative; margin: 0; }
+.wsw select { width: 100%; }
+.wsw-ic { display: none; }
+
+/* планшет: вузька панель з іконками (801–1060px) */
+@media (min-width: 801px) and (max-width: 1060px) {
+  .shell { grid-template-columns: 78px minmax(0, 1fr); }
+  .side { padding: 14px 10px; align-items: center; }
+  .side .logo { margin: 0 0 14px; justify-content: center; }
+  .side .logo span, .side a.nav .lbl, .newbtn .lbl, .user > div:last-child { display: none; }
+  .side a.nav { justify-content: center; width: 100%; padding: 11px 0; }
+  .side a.nav .ic-nav { width: auto; font-size: 20px; }
+  .side a.nav.on { box-shadow: none; }
+  .newbtn { width: 46px; height: 46px; padding: 0; border-radius: 14px; display: inline-flex; align-items: center; justify-content: center; }
+  .newbtn .plus { margin: 0; font-size: 20px; }
+  .user { padding: 6px; justify-content: center; }
+  .signout { width: 100%; }
+  .signout .btn { font-size: 0; padding: 8px 0; }
+  .signout .btn::before { content: "⏻"; font-size: 15px; }
+  .grid.g3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 1060px) {
+  .wsw { width: 44px; height: 44px; flex: none; }
+  .wsw select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
+  .wsw-ic { display: grid; place-items: center; width: 100%; height: 100%; border: 1px solid var(--line); border-radius: 12px; background: var(--card); font-size: 18px; pointer-events: none; }
+  .wsw:focus-within .wsw-ic { outline: 2px solid var(--brand); outline-offset: 2px; }
+}
+
+/* телефон */
+@media (max-width: 800px) {
+  /* backdrop-filter на .side робить його «контейнером» для position:fixed, і нижня панель навігації (.navs) переїздила б у шапку */
+  .side { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--card); }
+  .mobile-only { display: block; }
+  .side { height: auto; gap: 8px; padding: 8px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left)); overflow: visible; }
+  .side .signout { display: none; }
+  .side .logo { order: 0; }
+  .side .hdsearch { order: 1; margin-left: auto; }
+  .wsw { order: 2; width: 40px; height: 40px; }
+  .side .newbtn { order: 3; margin: 0 !important; width: 40px; height: 40px; padding: 0; border-radius: 12px; }
+  .side .newbtn .plus { font-size: 20px; }
+  .main { padding-left: max(14px, env(safe-area-inset-left)); padding-right: max(14px, env(safe-area-inset-right)); }
+  .navs { padding-left: max(6px, env(safe-area-inset-left)); padding-right: max(6px, env(safe-area-inset-right)); }
+
+  /* картки статистики: іконка зверху, число й підпис під нею — довгі підписи більше не ламаються у три рядки */
+  .stat-card { flex-direction: column; align-items: flex-start; gap: 8px; padding: 14px; }
+  .stat-card .small { font-size: 12.5px; line-height: 1.3; }
+  .stat-card .ic { width: 36px; height: 36px; font-size: 16px; }
+
+  .sec, .main > .row.between { flex-wrap: wrap; }
+  .card h2 { font-size: 17px; }
+}
+@media (max-width: 380px) {
+  .logo span { font-size: 16px; }
+  .side .navs a.nav { font-size: 9.5px; letter-spacing: -.3px; }
+  .hero h1 { font-size: 21px; }
+  .hero .btn { flex: 1 1 100%; }
+}
+
+/* телефон у горизонтальному положенні: нижня панель компактна, без підписів */
+@media (max-width: 900px) and (max-height: 500px) {
+  .navs { padding-top: 3px; padding-bottom: calc(3px + env(safe-area-inset-bottom)); }
+  .side .navs a.nav { flex-direction: row; justify-content: center; padding: 6px 2px; }
+  .side .navs a.nav .lbl { display: none; }
+  .main { padding-bottom: calc(60px + env(safe-area-inset-bottom)); }
+}
+
+/* дотик: без «залиплих» станів наведення */
+@media (hover: none) {
+  .btn:hover, .btn.primary:hover, .lp-btn:hover { transform: none; }
+  .card:hover, .stat-card:hover { box-shadow: var(--shadow); }
+}
+
+/* великі екрани: ширший контент і місткіші сітки */
+@media (min-width: 1500px) { .main { max-width: 1320px; } .grid.g3 { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); } }
+@media (min-width: 1900px) { .main { max-width: 1480px; } body { font-size: 16px; } }

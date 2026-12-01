@@ -2,7 +2,7 @@ import { getCtx } from "@/lib/workspace";
 import { isAdminEmail } from "@/lib/errors";
 import {
   cancelInvite, createTopic, createWorkspace, deleteTopic, genTelegramCode, inviteMember,
-  changePassword, saveGoals, regenCalendarToken, enablePortfolio, disablePortfolio, removeMember, unlinkTelegram,
+  changePassword, saveGoals, signOut, regenCalendarToken, enablePortfolio, disablePortfolio, removeMember, unlinkTelegram,
 } from "../../actions";
 
 const PW_MSG: Record<string, [string, boolean]> = {
@@ -197,6 +197,12 @@ export default async function Settings({ searchParams }: { searchParams: Promise
           <input name="name" placeholder="Напр.: Команда хакатону" required style={{ width: 260 }} />
           <button className="btn">Створити</button>
         </form>
+      </section>
+
+      <section className="card mobile-only">
+        <h2>🚪 Акаунт</h2>
+        <p className="small muted">Акаунт: {user.email}</p>
+        <form action={signOut}><button className="btn">Вийти з акаунта</button></form>
       </section>
     </>
   );
