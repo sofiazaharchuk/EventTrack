@@ -322,16 +322,24 @@ const VOICE_CMDS: Array<[RegExp, string]> = [
   [/^(?:покажи |дай )?(?:мої |всі )(?:заходи|курси)$|^список заходів$/iu, "/list"],
   [/^(?:покажи |дай )?(?:моє |посилання на )?портфоліо$/iu, "/portfolio"],
 ];
-const SEARCH_VERB = /^(?:будь ласка[,\s]+)?(?:то |а |ну |слухай[,\s]+)?(?:(?:можеш )?(?:знайди|знайти|пошукай|пошукати|шукай|підбери|підібрати|порадь|є якісь|чи є|де знайти|де є))\s*/iu;
-const FILLER = /(?<![\p{L}])(?:мені|якийсь|якісь|якусь|такий|такі|такого|цей|ці|будь-який|будь|який|яка|які|мої|нам|ще|щось|десь)(?![\p{L}])/giu;
-const EVENT_WORD = /(?<![\p{L}])(?:захід|заходи|заходів|курс\p{L}*|хакатон\p{L}*|конференці\p{L}*|вебінар\p{L}*|олімпіад\p{L}*|воркшоп\p{L}*|мітап\p{L}*|змагання|інтенсив\p{L}*|стажуван\p{L}*|школ\p{L}*|ctf)(?![\p{L}])/iu;
+const SEARCH_VERB = /^(?:будь ласка[,\s]+)?(?:привіт[,\s]+)?(?:то |а |ну |слухай[,\s]+|так[,\s]+)?(?:(?:мені )?(?:(?:можеш|можете|допоможи|допоможіть|хочу|хочеш|треба|потрібно|мені треба) )*(?:знайди|знайдіть|знайти|знайдеш|відшукай|відшукати|пошукай|пошукайте|пошукати|шукай|шукати|підбери|підібрати|порадь|порадити|є якісь|чи є|де знайти|де є))(?![\p{L}])[\s,:-]*/iu;
+const FILLER = /(?<![\p{L}])(?:мені|якийсь|якісь|якусь|якесь|такий|такі|такого|цей|ці|будь-який|будь|який|яка|які|мої|нам|ще|щось|десь|будь ласка|пожалуйста)(?![\p{L}])/giu;
+const EVENT_WORD = /(?<![\p{L}])(?:захід|заходи|заходів|заходу|курс\p{L}*|[хгh]\p{L}{0,3}катон\p{L}*|hackathon\p{L}*|hackaton\p{L}*|hack|конференці\p{L}*|conference\p{L}*|вебінар\p{L}*|webinar\p{L}*|олімпіад\p{L}*|olympiad\p{L}*|воркшоп\p{L}*|workshop\p{L}*|мітап\p{L}*|мітінг\p{L}*|meetup\p{L}*|event\p{L}*|bootcamp\p{L}*|буткемп\p{L}*|summit\p{L}*|саміт\p{L}*|форум\p{L}*|forum|змагання|конкурс\p{L}*|contest|competition|інтенсив\p{L}*|стажуван\p{L}*|інтернатур\p{L}*|internship\p{L}*|школ\p{L}*|лекці\p{L}*|тренінг\p{L}*|ctf)(?![\p{L}])/iu;
+
+/** Прибирає лапки, емодзі й крапки з розпізнаного голосу та виправляє типові помилки розпізнавання («no AI» → «по AI»). */
+function cleanSpoken(text: string): string {
+  return text
+    .replace(/^[\s«»"“”„'`*_\-–—.…,:;!?🎙🔎]+/u, "")
+    .replace(/[\s«»"“”„'`*_]+$/u, "")
+    .replace(/(?<![\p{L}])no(?![\p{L}])(?=\s+(?:AI|ai|ШІ|шi|python|Python|кібер\p{L}*|IT|ІТ))/gu, "по");
+}
 
 /** Якщо повідомлення — прохання знайти захід, повертає тему (рядок) або "" (тема не названа). Інакше null. */
-function searchIntent(text: string): string | null {
-  const t = text.trim();
+function searchIntent(raw: string): string | null {
+  const t = cleanSpoken(raw.trim());
   if (!SEARCH_VERB.test(t) || !EVENT_WORD.test(t)) return null;
-  const topic = t.replace(SEARCH_VERB, "").replace(FILLER, " ").replace(/\s+/g, " ").trim();
-  const rest = topic.replace(new RegExp(EVENT_WORD.source, "giu"), "").replace(/(?<![\p{L}])(?:на|по|з|із|про|для|в|у|і|та|і)(?![\p{L}])/giu, "").replace(/[\s.,!?]+/g, "");
+  const topic = t.replace(SEARCH_VERB, "").replace(FILLER, " ").replace(/\s+/g, " ").replace(/[\s.,!?…]+$/u, "").trim();
+  const rest = topic.replace(new RegExp(EVENT_WORD.source, "giu"), "").replace(/(?<![\p{L}])(?:на|по|з|із|про|для|в|у|і|та|з|about|on|in|for|of|the|a)(?![\p{L}])/giu, "").replace(/[\s.,!?]+/g, "");
   return rest.length >= 2 ? topic : ""; // тільки «знайди захід» без теми → перепитаємо
 }
 
