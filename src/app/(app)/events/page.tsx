@@ -6,6 +6,9 @@ import { EVENT_TYPES, STATUSES } from "@/lib/types";
 import { EventItem, Empty } from "@/components/ui";
 import { QuickStatus } from "@/components/QuickStatus";
 import { SavedFilters } from "@/components/SavedFilters";
+import { Icon } from "@/components/Icon";
+import { BulkBar } from "@/components/BulkBar";
+import { bulkEvents } from "../../actions";
 
 export default async function Events({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
@@ -20,11 +23,19 @@ export default async function Events({ searchParams }: { searchParams: Promise<R
       <div className="row between">
         <h1>Заходи</h1>
         <div className="row" style={{ gap: 8 }}>
-          <Link className="btn" href="/board">🧩 Дошка</Link>
-          <Link className="btn" href="/trash">🗑 Кошик</Link>
-          {canEdit && <Link className="btn primary" href="/events/new">+ Новий</Link>}
+          <Link className="btn" href="/board"><Icon n="board" s={16} /> Дошка</Link>
+          <Link className="btn" href="/trash"><Icon n="trash" s={16} /> Кошик</Link>
+          {canEdit && <BulkBar />}
+          {canEdit && <Link className="btn primary" href="/events/new"><Icon n="plus" s={16} /> Новий</Link>}
         </div>
       </div>
+
+      {sp.bulk && <div className="notice small ok" style={{ marginBottom: 10 }}>Готово: змінено заходів — {Number(sp.bulk) || 0}.</div>}
+      {canEdit && (
+        <form id="bulkform" action={bulkEvents}>
+          <input type="hidden" name="back" value={new URLSearchParams(Object.entries(sp).filter(([k, v]) => k !== "bulk" && typeof v === "string") as [string, string][]).toString()} />
+        </form>
+      )}
 
       <Suspense fallback={null}><SavedFilters /></Suspense>
 
@@ -57,6 +68,7 @@ export default async function Events({ searchParams }: { searchParams: Promise<R
       <section className="card list">
         {events.length ? events.map((e) => (
           <div key={e.id} className="evwrap">
+            {canEdit && <label className="bulkchk"><input type="checkbox" name="ids" value={e.id} form="bulkform" aria-label="Вибрати захід" /></label>}
             <EventItem e={e} />
             {canEdit && <QuickStatus id={e.id} status={e.status} />}
           </div>

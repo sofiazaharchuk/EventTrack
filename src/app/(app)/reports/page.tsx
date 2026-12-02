@@ -4,6 +4,7 @@ import { queryEvents, summarize } from "@/lib/queries";
 import { currentYm, fmtDateTime, monthBounds } from "@/lib/time";
 import { EVENT_TYPES, MY_ROLES, STATUSES } from "@/lib/types";
 import { ExtLink, Empty } from "@/components/ui";
+import { Icon } from "@/components/Icon";
 
 export default async function Reports({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
@@ -32,8 +33,8 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
       <div className="row between">
         <h1>Звіт про участь</h1>
         <div className="row noprint">
-          <a className="btn" href={`/api/reports/export?${qs}`}>⬇️ CSV</a>
-          <Link className="btn" href="/portfolio">🎓 Портфоліо</Link>
+          <a className="btn" href={`/api/reports/export?${qs}`}><Icon n="download" s={16} /> CSV</a>
+          <Link className="btn" href="/portfolio"><Icon n="award" s={16} /> Портфоліо</Link>
         </div>
       </div>
 
@@ -91,8 +92,8 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
                   <td>{EVENT_TYPES[e.type]}<div className="small muted">{MY_ROLES[e.my_role]}</div></td>
                   <td>{e.result ?? "—"}</td>
                   <td className="small">
-                    <ExtLink href={e.published_url}>🏛 сайт</ExtLink>{" "}
-                    <ExtLink href={e.drive_url}>📁 диск</ExtLink>
+                    <ExtLink href={e.published_url}>сайт</ExtLink>{" "}
+                    <ExtLink href={e.drive_url}>диск</ExtLink>
                   </td>
                 </tr>
               ))}

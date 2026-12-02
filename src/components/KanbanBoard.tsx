@@ -6,11 +6,11 @@ import { setEventStatus } from "@/app/actions";
 
 type Card = { id: string; title: string; when: string; status: string };
 const COLS = [
-  { key: "idea", title: "💡 Цікаво" },
-  { key: "registered", title: "📝 Зареєстровано" },
-  { key: "attended", title: "✅ Відвідано" },
-  { key: "completed", title: "🎓 Завершено" },
-  { key: "missed", title: "⏭ Пропущено" },
+  { key: "idea", title: "Цікаво" },
+  { key: "registered", title: "Зареєстровано" },
+  { key: "attended", title: "Відвідано" },
+  { key: "completed", title: "Завершено" },
+  { key: "missed", title: "Пропущено" },
 ];
 
 /** Канбан: перетягуй картки мишею або обирай статус у списку на картці (працює й на телефоні). */
@@ -43,7 +43,7 @@ export function KanbanBoard({ cards, canEdit }: { cards: Card[]; canEdit: boolea
 
   return (
     <>
-      {err && <div className="notice small" style={{ color: "var(--danger)" }}>⚠️ {err}</div>}
+      {err && <div className="notice small" style={{ color: "var(--danger)" }}>{err}</div>}
       <div className="kanban k5">
         {COLS.map((c) => {
           const list = items.filter((x) => x.status === c.key);

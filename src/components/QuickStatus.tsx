@@ -1,9 +1,9 @@
 import { setEventStatus } from "@/app/actions";
 
 const NEXT: Record<string, { s: string; label: string; cls?: string }[]> = {
-  idea: [{ s: "registered", label: "📌 Зареєструвалась" }, { s: "completed", label: "✅ Завершено", cls: "primary" }, { s: "missed", label: "⏭ Пропустила" }],
-  registered: [{ s: "completed", label: "✅ Завершено", cls: "primary" }, { s: "attended", label: "👀 Була" }, { s: "missed", label: "⏭ Пропустила" }],
-  attended: [{ s: "completed", label: "✅ Завершено", cls: "primary" }],
+  idea: [{ s: "registered", label: "Зареєстровано" }, { s: "completed", label: "Завершено", cls: "primary" }, { s: "missed", label: "Пропущено" }],
+  registered: [{ s: "completed", label: "Завершено", cls: "primary" }, { s: "attended", label: "Відвідано" }, { s: "missed", label: "Пропущено" }],
+  attended: [{ s: "completed", label: "Завершено", cls: "primary" }],
 };
 
 /** Швидка зміна статусу прямо зі списку (лише для редакторів). Статус «Завершено» — завжди ручний. */

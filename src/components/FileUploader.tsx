@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { prepareUpload, registerUploadedFile } from "@/app/actions";
+import { Icon } from "./Icon";
 
 const MAX = 25 * 1024 * 1024;
 const PARALLEL = 3;
@@ -124,7 +125,7 @@ export function FileUploader({ eventId, kinds }: { eventId: string; kinds: Recor
         role="button" tabIndex={0}
         onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); inputRef.current?.click(); } }}
       >
-        <b>📎 Перетягни файли сюди або натисни, щоб обрати</b>
+        <b className="row" style={{ gap: 8, justifyContent: "center" }}><Icon n="upload" s={18} /> Перетягни файли сюди або натисни, щоб обрати</b>
         <span className="small muted">Можна кілька одразу · до 25 МБ кожен · Ctrl+V — вставити з буфера, коли курсор над цим блоком</span>
         <input
           ref={inputRef} type="file" multiple hidden
@@ -136,7 +137,7 @@ export function FileUploader({ eventId, kinds }: { eventId: string; kinds: Recor
         <div className="uplist">
           {items.map((it) => (
             <div key={it.id} className={`uprow ${it.state}`}>
-              <span className="upst">{it.state === "ok" ? "✅" : it.state === "err" ? "⚠️" : it.state === "up" ? "⏳" : "•"}</span>
+              <span className="upst"><Icon n={it.state === "ok" ? "check" : it.state === "err" ? "alert" : it.state === "up" ? "clock" : "file"} s={15} /></span>
               <span className="upname" title={it.file.name}>{it.file.name}</span>
               <span className="small muted">{fmt(it.file.size)}</span>
               {keys.length > 1 && (
@@ -145,14 +146,14 @@ export function FileUploader({ eventId, kinds }: { eventId: string; kinds: Recor
                 </select>
               )}
               {!running && it.state !== "ok" && (
-                <button type="button" className="btn sm" aria-label="Прибрати" onClick={() => setItems((cur) => cur.filter((x) => x.id !== it.id))}>✕</button>
+                <button type="button" className="btn sm" aria-label="Прибрати" onClick={() => setItems((cur) => cur.filter((x) => x.id !== it.id))}>×</button>
               )}
               {it.error && <div className="small uperr">{it.error}</div>}
             </div>
           ))}
           <div className="row" style={{ marginTop: 8 }}>
             <button type="button" className="btn primary" disabled={running || (!waiting && !failed)} onClick={start}>
-              {running ? `⏳ Завантажую… ${done}/${items.length}` : failed && !waiting ? `🔄 Повторити (${failed})` : `Завантажити (${waiting + failed})`}
+              {running ? `Завантажую… ${done}/${items.length}` : failed && !waiting ? `Повторити (${failed})` : `Завантажити (${waiting + failed})`}
             </button>
             {!running && <button type="button" className="btn" onClick={() => setItems([])}>Очистити</button>}
             <span className="small muted">{items.length} файл(ів) · {fmt(total)}</span>

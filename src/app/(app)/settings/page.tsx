@@ -1,19 +1,24 @@
 import { getCtx } from "@/lib/workspace";
 import { isAdminEmail } from "@/lib/errors";
+import { Icon } from "@/components/Icon";
+import { ThemeSwitch } from "@/components/ThemeSwitch";
 import {
   cancelInvite, createTopic, createWorkspace, deleteTopic, genTelegramCode, inviteMember,
   changePassword, saveGoals, signOut, regenCalendarToken, enablePortfolio, disablePortfolio, removeMember, unlinkTelegram,
+  importIcs,
 } from "../../actions";
 
 const PW_MSG: Record<string, [string, boolean]> = {
-  ok: ["✅ Пароль змінено.", true],
-  reset: ["🔐 Скидання підтверджено — задай новий пароль нижче.", true],
+  ok: ["Пароль змінено.", true],
+  reset: ["Скидання підтверджено — задай новий пароль нижче.", true],
   short: ["Пароль має містити щонайменше 8 символів.", false],
   mismatch: ["Паролі не збігаються.", false],
   err: ["Не вдалося змінити пароль.", false],
 };
 
-export default async function Settings({ searchParams }: { searchParams: Promise<{ pw?: string; msg?: string }> }) {
+export const maxDuration = 60; // імпорт великого календаря
+
+export default async function Settings({ searchParams }: { searchParams: Promise<{ pw?: string; msg?: string; imp?: string }> }) {
   const sp = await searchParams;
   const { supabase, user, workspace, isOwner, canEdit } = await getCtx();
   const app = (process.env.NEXT_PUBLIC_APP_URL ?? "").replace(/\/$/, "");
@@ -35,10 +40,16 @@ export default async function Settings({ searchParams }: { searchParams: Promise
       <h1>Налаштування</h1>
 
       <section className="card">
-        <h2>💬 Telegram-бот</h2>
+        <h2>Вигляд</h2>
+        <p className="small muted">За замовчуванням темна тема. Швидко перемикати можна клавішею <kbd>T</kbd>.</p>
+        <ThemeSwitch />
+      </section>
+
+      <section className="card">
+        <h2>Telegram-бот</h2>
         {profile?.telegram_chat_id ? (
           <div className="row between">
-            <span>✅ Підключено. Надсилай боту заходи, посилання, афіші та сертифікати.</span>
+            <span>Підключено. Надсилай боту заходи, посилання, афіші та сертифікати.</span>
             <form action={unlinkTelegram}><button className="btn sm danger">Відключити</button></form>
           </div>
         ) : codeValid && bot ? (
@@ -57,17 +68,37 @@ export default async function Settings({ searchParams }: { searchParams: Promise
       </section>
 
       {isAdminEmail(user.email) && (
-        <section className="card"><h2>🚨 Помилки</h2><p className="muted small">Журнал помилок сайту й бота (бачиш лише ти як адміністратор).</p><a className="btn" href="/errors">Відкрити журнал</a></section>
+        <section className="card"><h2>Помилки</h2><p className="muted small">Журнал помилок сайту й бота (бачиш лише ти як адміністратор).</p><a className="btn" href="/errors">Відкрити журнал</a></section>
+      )}
+
+      {canEdit && (
+        <section className="card" id="import">
+          <h2>Імпорт з календаря (.ics)</h2>
+          <p className="small muted">Експортуй календар із Google Calendar (Налаштування → Імпорт і експорт), Apple чи Outlook і завантаж файл <code>.ics</code>. Дублікати пропускаються, повторювані події додаються одним заходом.</p>
+          {sp.imp && (() => {
+            const msg: Record<string, string> = { empty: "Оберіть файл .ics.", big: "Файл завеликий (до 2 МБ).", none: "У файлі не знайдено подій." };
+            const [a, d, p] = sp.imp.split(":");
+            return <div className={`notice small${msg[sp.imp] ? "" : " ok"}`}>{msg[sp.imp] ?? `Імпортовано: ${a}. Дублікатів пропущено: ${d}. Минулих пропущено: ${p}.`}</div>;
+          })()}
+          <form action={importIcs} className="grid">
+            <input type="file" name="file" accept=".ics,text/calendar" required />
+            <div className="row">
+              <label className="row" style={{ gap: 6, margin: 0, color: "var(--text)" }}><input type="checkbox" name="skip_past" defaultChecked style={{ width: "auto" }} /> Пропускати минулі події</label>
+              <select name="status" defaultValue="registered" style={{ width: "auto" }}><option value="registered">Статус: Зареєстровано</option><option value="idea">Статус: Цікаво</option></select>
+            </div>
+            <div><button className="btn primary"><Icon n="upload" s={16} /> Імпортувати</button></div>
+          </form>
+        </section>
       )}
 
       <section className="card" id="export">
-        <h2>📦 Експорт усіх даних</h2>
+        <h2>Експорт усіх даних</h2>
         <p className="muted small">ZIP-архів: <code>data.json</code> (усі заходи, теми, посилання, журнал) і папка <code>files</code> з усіма сертифікатами та матеріалами цього простору.</p>
-        <a className="btn" href="/api/export/all">⬇️ Завантажити ZIP</a>
+        <a className="btn" href="/api/export/all"><Icon n="download" s={16} /> Завантажити ZIP</a>
       </section>
 
       <section className="card" id="goals">
-        <h2>🎯 Цілі та дайджест</h2>
+        <h2>Цілі та дайджест</h2>
         <form action={saveGoals} className="grid g3" style={{ alignItems: "end" }}>
           <div><label>Ціль: годин навчання на рік</label><input type="number" name="goal_hours" min={1} max={5000} defaultValue={profile?.goal_hours ?? ""} placeholder="наприклад, 100" /></div>
           <label className="row" style={{ gap: 8 }}><input type="checkbox" name="weekly_digest" defaultChecked={profile?.weekly_digest ?? true} style={{ width: "auto" }} /> Щопонеділка надсилати в Telegram огляд тижня</label>
@@ -78,7 +109,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
       </section>
 
       <section className="card" id="portfolio">
-        <h2>🎓 Портфоліо</h2>
+        <h2>Портфоліо</h2>
         <p className="muted small">Сторінка з усіма завершеними заходами (без файлів і нотаток). Можна поділитись посиланням — ним зможе скористатись кожен, хто його має.</p>
         <div className="row">
           <a className="btn" href="/portfolio">Відкрити моє портфоліо</a>
@@ -97,7 +128,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
       </section>
 
       <section className="card" id="password">
-        <h2>🔐 Пароль</h2>
+        <h2>Пароль</h2>
         {sp.pw && PW_MSG[sp.pw] && (
           <div className={PW_MSG[sp.pw][1] ? "notice small" : "small"} style={PW_MSG[sp.pw][1] ? undefined : { color: "var(--danger)" }}>
             {PW_MSG[sp.pw][0]}{sp.msg && <span className="muted"> {sp.msg}</span>}
@@ -112,12 +143,12 @@ export default async function Settings({ searchParams }: { searchParams: Promise
       </section>
 
       <section className="card">
-        <h2>🗓 Підписка на календар</h2>
+        <h2>Підписка на календар</h2>
         <p className="muted small">Додай це посилання в Google Calendar («Інші календарі → За URL»), Apple або Outlook — усі заходи та дедлайни з'являться автоматично. Нікому не передавай посилання.</p>
         <code className="block">{icsUrl}</code>
         <div className="row" style={{ marginTop: 8 }}>
           {app.startsWith("https://") ? (
-            <a className="btn primary sm" href={`https://calendar.google.com/calendar/r?cid=${webcal}`} target="_blank" rel="noopener noreferrer">📆 Підписатись у Google Calendar</a>
+            <a className="btn primary sm" href={`https://calendar.google.com/calendar/r?cid=${webcal}`} target="_blank" rel="noopener noreferrer"><Icon n="cal" s={16} /> Підписатись у Google Calendar</a>
           ) : (
             <span className="small muted">Підписка запрацює після розгортання сайту в інтернеті (Google має мати доступ до посилання). Поки що додавай заходи кнопкою «Додати в Google Calendar» на картці заходу.</span>
           )}
@@ -126,13 +157,13 @@ export default async function Settings({ searchParams }: { searchParams: Promise
       </section>
 
       <section className="card">
-        <h2>🏷 Теми — {workspace.name}</h2>
+        <h2>Теми — {workspace.name}</h2>
         <div className="row">
           {topics?.map((t) => (
             <form key={t.id} action={deleteTopic} className="row" style={{ gap: 4 }}>
               <input type="hidden" name="id" value={t.id} />
               <span className="chip dot" style={{ ["--c" as any]: t.color }}>{t.name}</span>
-              {canEdit && <button className="btn sm danger" title="Видалити тему">✕</button>}
+              {canEdit && <button className="btn sm danger" title="Видалити тему"><Icon n="x" s={14} /></button>}
             </form>
           ))}
         </div>
@@ -146,7 +177,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
       </section>
 
       <section className="card">
-        <h2>👥 Учасники простору</h2>
+        <h2>Учасники простору</h2>
         <table>
           <tbody>
             {members?.map((m: any) => (
@@ -182,7 +213,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
       </section>
 
       <section className="card">
-        <h2>📱 Встановити як застосунок</h2>
+        <h2>Встановити як застосунок</h2>
         <p className="muted small" style={{ margin: "0 0 6px" }}>Сайт можна додати на головний екран телефона — він відкриватиметься як звичайний застосунок.</p>
         <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
           <li><b>Android (Chrome):</b> меню ⋮ → «Установити застосунок» (або «Додати на головний екран»).</li>
@@ -192,7 +223,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
       </section>
 
       <section className="card">
-        <h2>➕ Новий спільний простір</h2>
+        <h2>Новий спільний простір</h2>
         <form action={createWorkspace} className="row">
           <input name="name" placeholder="Напр.: Команда хакатону" required style={{ width: 260 }} />
           <button className="btn">Створити</button>
@@ -200,7 +231,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
       </section>
 
       <section className="card mobile-only">
-        <h2>🚪 Акаунт</h2>
+        <h2>Акаунт</h2>
         <p className="small muted">Акаунт: {user.email}</p>
         <form action={signOut}><button className="btn">Вийти з акаунта</button></form>
       </section>

@@ -12,6 +12,7 @@ import { scheduleReminders } from "@/lib/reminders";
 import { zonedToIso, isoToLocalInput } from "@/lib/time";
 import { parseMessage } from "@/lib/ai";
 import { extractUrls, fetchPage } from "@/lib/web";
+import { parseIcs } from "@/lib/ics-import";
 import { safeUrl, FILE_KINDS } from "@/lib/types";
 import { sendMessage } from "@/lib/telegram";
 import { isAdminEmail } from "@/lib/errors";
@@ -561,4 +562,77 @@ export async function duplicateEvent(fd: FormData) {
   await supabase.from("event_updates").insert({ event_id: created.id, user_id: user.id, source: "web", summary: "Створено як копію" });
   revalidatePath("/", "layout");
   redirect(`/events/${created.id}?tab=edit`);
+}
+
+
+// ---------- Масові дії над заходами ----------
+export async function bulkEvents(fd: FormData) {
+  const { supabase, user, workspace, canEdit } = await getCtx();
+  if (!canEdit) throw new Error("Немає прав");
+  const ids = [...new Set(fd.getAll("ids").map(String))].slice(0, 300);
+  const act = String(fd.get("act") ?? "");
+  const back = String(fd.get("back") ?? "");
+  const keep = /^[\w=&%.,:+\-]*$/.test(back) ? back : "";
+  let n = 0;
+  if (ids.length) {
+    if (act === "trash") {
+      for (const id of ids) { try { await trashEvent(supabase, workspace.id, id, user.id); n++; } catch { /* пропускаємо зайняті */ } }
+    } else if (SETTABLE.includes(act)) {
+      const { data, error } = await supabase.from("events").update({ status: act }).in("id", ids).eq("workspace_id", workspace.id).select("id");
+      if (error) throw new Error(error.message);
+      n = data?.length ?? 0;
+      if (data?.length) await supabase.from("event_updates").insert(data.map((r: any) => ({ event_id: r.id, user_id: user.id, source: "web", summary: `Статус: ${STATUS_LABEL[act] ?? act} (масова дія)` })));
+    }
+  }
+  revalidatePath("/", "layout");
+  redirect(`/events?${keep ? keep + "&" : ""}bulk=${n}`);
+}
+
+// ---------- Імпорт заходів із .ics (Google Calendar, Apple, Outlook) ----------
+export async function importIcs(fd: FormData) {
+  const { supabase, user, workspace, canEdit } = await getCtx();
+  if (!canEdit) throw new Error("Немає прав");
+  const file = fd.get("file");
+  if (!(file instanceof File) || !file.size) return redirect("/settings?imp=empty#import");
+  if (file.size > 2_000_000) return redirect("/settings?imp=big#import");
+  const items = parseIcs(await file.text()).slice(0, 500);
+  if (!items.length) return redirect("/settings?imp=none#import");
+
+  const status = fd.get("status") === "idea" ? "idea" : "registered";
+  const skipPast = fd.get("skip_past") === "on";
+  const now = Date.now();
+
+  const { data: existing } = await supabase.from("events").select("title,starts_at").eq("workspace_id", workspace.id).limit(5000);
+  const key = (t: string, st: string | null) => `${t.trim().toLowerCase()}|${(st ?? "").slice(0, 16)}`;
+  const seen = new Set((existing ?? []).map((e: any) => key(e.title, e.starts_at ? new Date(e.starts_at).toISOString() : null)));
+
+  let dup = 0, past = 0;
+  const rows: any[] = [];
+  for (const it of items) {
+    if (skipPast && it.starts_at && Date.parse(it.starts_at) < now) { past++; continue; }
+    const k = key(it.title, it.starts_at);
+    if (seen.has(k)) { dup++; continue; }
+    seen.add(k);
+    rows.push({
+      title: it.title, description: it.description, type: "other", status, my_role: "participant",
+      starts_at: it.starts_at, ends_at: it.ends_at, is_online: false, location: it.location, url: safeUrl(it.url),
+      workspace_id: workspace.id, created_by: user.id, source: "web",
+    });
+  }
+
+  let added = 0;
+  const admin = createAdmin();
+  for (let i = 0; i < rows.length; i += 100) {
+    const chunk = rows.slice(i, i + 100);
+    const { data, error } = await supabase.from("events").insert(chunk).select("id");
+    if (error) throw new Error(error.message);
+    added += data?.length ?? 0;
+    // нагадування лише для майбутніх (щоб не робити сотні зайвих записів)
+    for (let j = 0; j < (data?.length ?? 0); j++) {
+      const r = chunk[j];
+      if (r.starts_at && Date.parse(r.starts_at) > now) { try { await scheduleReminders(admin, { id: data![j].id, ...r }); } catch { /* не блокуємо імпорт */ } }
+    }
+  }
+  revalidatePath("/", "layout");
+  redirect(`/settings?imp=${added}:${dup}:${past}#import`);
 }

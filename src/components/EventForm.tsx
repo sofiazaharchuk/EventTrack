@@ -46,8 +46,8 @@ export function EventForm({ event, topics, selected }: { event?: EventRow; topic
       <div className="card grid g2">
         <div><label>Сторінка заходу</label><input type="url" name="url" defaultValue={e?.url ?? ""} placeholder="https://…" /></div>
         <div><label>Реєстрація (посилання)</label><input type="url" name="registration_url" defaultValue={e?.registration_url ?? ""} /></div>
-        <div><label>📁 Диск (папка з матеріалами/фото)</label><input type="url" name="drive_url" defaultValue={e?.drive_url ?? ""} placeholder="https://drive.google.com/…" /></div>
-        <div><label>🏛 Де опубліковано (сайт коледжу тощо)</label><input type="url" name="published_url" defaultValue={e?.published_url ?? ""} /></div>
+        <div><label>Диск (папка з матеріалами/фото)</label><input type="url" name="drive_url" defaultValue={e?.drive_url ?? ""} placeholder="https://drive.google.com/…" /></div>
+        <div><label>Де опубліковано (сайт коледжу тощо)</label><input type="url" name="published_url" defaultValue={e?.published_url ?? ""} /></div>
       </div>
 
       <div className="card grid">

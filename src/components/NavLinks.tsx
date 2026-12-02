@@ -1,13 +1,14 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { Icon } from "./Icon";
 
 const ITEMS: [string, string, string][] = [
-  ["/", "🏠", "Головна"],
-  ["/events", "📋", "Заходи"],
-  ["/calendar", "🗓", "Календар"],
-  ["/reports", "📊", "Звіти"],
-  ["/settings", "⚙️", "Налаштування"],
+  ["/", "home", "Головна"],
+  ["/events", "list", "Заходи"],
+  ["/calendar", "cal", "Календар"],
+  ["/reports", "chart", "Звіти"],
+  ["/settings", "sliders", "Налаштування"],
 ];
 
 export function NavLinks() {
@@ -18,7 +19,7 @@ export function NavLinks() {
         const on = href === "/" ? path === "/" : path.startsWith(href);
         return (
           <Link key={href} href={href} className={`nav${on ? " on" : ""}`}>
-            <span className="ic-nav">{icon}</span>
+            <span className="ic-nav"><Icon n={icon} s={20} /></span>
             <span className="lbl">{label}</span>
           </Link>
         );

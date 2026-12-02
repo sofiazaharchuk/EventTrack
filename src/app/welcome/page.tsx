@@ -1,9 +1,7 @@
 import Link from "next/link";
-import { Cormorant_Garamond } from "next/font/google";
 import { LandingFX } from "@/components/LandingFX";
 import "./landing.css";
 
-const serif = Cormorant_Garamond({ subsets: ["cyrillic", "latin"], weight: ["500", "600"], style: ["italic"], variable: "--f-serif", display: "swap" });
 
 export const metadata = {
   title: "EventLog — усі твої заходи, курси й сертифікати в одному місці",
@@ -56,7 +54,7 @@ const DAYS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
 
 export default function Welcome() {
   return (
-    <div className={`lp ${serif.variable}`}>
+    <div className="lp">
       <LandingFX />
 
       <header className="lp-nav">

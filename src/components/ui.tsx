@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { EVENT_TYPES, STATUSES, safeUrl, type EventRow, type TopicLite } from "@/lib/types";
 import { TZ, fmtDateTime } from "@/lib/time";
+import { Icon } from "./Icon";
 
 export function TopicChip({ t }: { t: TopicLite }) {
   return (
@@ -35,7 +36,7 @@ export function EventItem({ e }: { e: EventRow }) {
         <div className="row small muted" style={{ marginTop: 4, gap: 8 }}>
           {d && <span>{e.starts_at ? "" : "до "}{fmtDateTime(when, true)}</span>}
           <span>· {EVENT_TYPES[e.type] ?? e.type}</span>
-          {certs > 0 && <span>· 🎓 {certs}</span>}
+          {certs > 0 && <span className="certn">· <Icon n="award" s={13} /> {certs}</span>}
           {topics.map((t) => (
             <TopicChip key={t.id} t={t} />
           ))}

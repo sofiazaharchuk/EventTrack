@@ -6,6 +6,7 @@ import { EventItem, Empty } from "@/components/ui";
 import type { EventRow } from "@/lib/types";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { deleteEvent, setEventStatus } from "../actions";
+import { Icon } from "@/components/Icon";
 
 export default async function Home() {
   const { supabase, workspace, canEdit, user } = await getCtx();
@@ -66,21 +67,21 @@ export default async function Home() {
   const countdown = dayDiff === null ? "" : dayDiff <= 0 ? "сьогодні" : dayDiff === 1 ? "завтра" : `через ${dayDiff} ${plural(dayDiff)}`;
 
   const stats = [
-    { icon: "📅", cls: "ic-blue", n: sm.total, label: "заходів цього місяця" },
-    { icon: "⏱", cls: "ic-violet", n: sm.hours, label: "годин цього місяця" },
-    { icon: "🎓", cls: "ic-green", n: sm.withCertificate, label: "сертифікатів цього місяця" },
-    { icon: "🗂", cls: "ic-amber", n: totalCount, label: "усього заходів" },
+    { icon: "cal", cls: "ic-blue", n: sm.total, label: "заходів цього місяця" },
+    { icon: "clock", cls: "ic-violet", n: sm.hours, label: "годин цього місяця" },
+    { icon: "award", cls: "ic-green", n: sm.withCertificate, label: "сертифікатів цього місяця" },
+    { icon: "folder", cls: "ic-amber", n: totalCount, label: "усього заходів" },
   ];
 
   return (
     <>
       <div className="hero hero-split">
         <div className="hero-main">
-          <h1>{greet}{who ? `, ${who}` : ""} 👋</h1>
+          <h1>{greet}{who ? `, ${who}` : ""}</h1>
           <p>{workspace.name} · усього заходів: {totalCount}</p>
           <div className="row" style={{ gap: 8 }}>
-            {canEdit && <Link className="btn" href="/events/new">+ Додати захід</Link>}
-            <Link className="btn" href="/reports">📊 Звіт за період</Link>
+            {canEdit && <Link className="btn" href="/events/new"><Icon n="plus" s={16} /> Додати захід</Link>}
+            <Link className="btn" href="/reports"><Icon n="chart" s={16} /> Звіт за період</Link>
           </div>
         </div>
         {next && (
@@ -96,7 +97,7 @@ export default async function Home() {
       <div className="grid g3" style={{ marginBottom: 18 }}>
         {stats.map((s) => (
           <div className="card stat-card" key={s.label} style={{ marginBottom: 0 }}>
-            <div className={`ic ${s.cls}`}>{s.icon}</div>
+            <div className={`ic ${s.cls}`}><Icon n={s.icon} s={20} /></div>
             <div>
               <div className="stat">{s.n}</div>
               <div className="muted small">{s.label}</div>
@@ -107,27 +108,27 @@ export default async function Home() {
 
       {canEdit && (totalCount === 0 || !hasTg) && (
         <section className="card">
-          <h2>🚀 З чого почати</h2>
+          <h2>З чого почати</h2>
           <ol className="small" style={{ margin: "8px 0 0", paddingLeft: 20, lineHeight: 1.9 }}>
-            <li>{totalCount > 0 ? "✅" : "⬜"} <Link href="/events/new">Додай перший захід</Link> — або просто перешли його боту</li>
-            <li>{hasTg ? "✅" : "⬜"} <Link href="/settings">Підключи Telegram-бота</Link> — нагадування і швидке додавання</li>
-            <li>⬜ Встанови сайт як застосунок на телефон (меню браузера → «Установити застосунок»)</li>
-            <li>⬜ <Link href="/settings#goals">Постав ціль</Link> по годинах навчання на рік</li>
+            <li><span className={`chk${totalCount > 0 ? " on" : ""}`} /> <Link href="/events/new">Додай перший захід</Link> — або просто перешли його боту</li>
+            <li><span className={`chk${hasTg ? " on" : ""}`} /> <Link href="/settings">Підключи Telegram-бота</Link> — нагадування і швидке додавання</li>
+            <li><span className="chk" /> Встанови сайт як застосунок на телефон (меню браузера → «Установити застосунок»)</li>
+            <li><span className="chk" /> <Link href="/settings#goals">Постав ціль</Link> по годинах навчання на рік</li>
           </ol>
         </section>
       )}
 
       {goal ? (
         <section className="card">
-          <div className="row between"><h2 style={{ margin: 0 }}>🎯 Ціль на {nowD.getFullYear()} рік</h2><b>{yearHours} / {goal} год</b></div>
+          <div className="row between"><h2 style={{ margin: 0 }}>Ціль на {nowD.getFullYear()} рік</h2><b>{yearHours} / {goal} год</b></div>
           <div className="goalbar"><div style={{ width: `${Math.min(100, (yearHours / goal) * 100)}%` }} /></div>
-          <p className="small muted" style={{ margin: "6px 0 0" }}>{yearHours >= goal ? "🎉 Ціль виконано!" : `Лишилось ${Math.max(0, goal - yearHours)} год (${Math.round((yearHours / goal) * 100)}%).`}</p>
+          <p className="small muted" style={{ margin: "6px 0 0" }}>{yearHours >= goal ? "Ціль виконано!" : `Лишилось ${Math.max(0, goal - yearHours)} год (${Math.round((yearHours / goal) * 100)}%).`}</p>
         </section>
       ) : null}
 
       {(
         <section className="card">
-          <h2>📈 Завершені заходи за 6 місяців</h2>
+          <h2>Завершені заходи за 6 місяців</h2>
           {!months.some((m) => m.n > 0) && <p className="small muted" style={{ margin: "4px 0 0" }}>Поки немає завершених заходів. Відміть захід кнопкою «Завершено» (на сторінці «Заходи» або в боті — /done) — і тут з'явиться графік.</p>}
           <div className="mchart">
             {months.map((m, i) => (
@@ -139,15 +140,15 @@ export default async function Home() {
 
       {canEdit && stale.length > 0 && (
         <section className="card list stale">
-          <div className="sec"><h2>⏳ Минули — що з ними?</h2></div>
+          <div className="sec"><h2>Минули — що з ними?</h2></div>
           <p className="small muted">Ці заходи вже відбулися, але статус «Зареєстровано». Відміть результат або прибери.</p>
           {stale.map((e) => (
             <div key={e.id} className="pastrow">
               <EventItem e={e} />
               <div className="row acts">
-                <form action={setEventStatus}><input type="hidden" name="id" value={e.id} /><input type="hidden" name="status" value="completed" /><button className="btn sm primary">✅ Завершено</button></form>
-                <form action={setEventStatus}><input type="hidden" name="id" value={e.id} /><input type="hidden" name="status" value="missed" /><button className="btn sm">⏭ Пропустила</button></form>
-                <form action={deleteEvent}><input type="hidden" name="id" value={e.id} /><ConfirmButton className="btn sm danger" message="Перенести захід у кошик? Його можна відновити протягом 30 днів.">🗑 У кошик</ConfirmButton></form>
+                <form action={setEventStatus}><input type="hidden" name="id" value={e.id} /><input type="hidden" name="status" value="completed" /><button className="btn sm primary">Завершено</button></form>
+                <form action={setEventStatus}><input type="hidden" name="id" value={e.id} /><input type="hidden" name="status" value="missed" /><button className="btn sm">Пропущено</button></form>
+                <form action={deleteEvent}><input type="hidden" name="id" value={e.id} /><ConfirmButton className="btn sm danger" message="Перенести захід у кошик? Його можна відновити протягом 30 днів."><Icon n="trash" s={15} /> У кошик</ConfirmButton></form>
               </div>
             </div>
           ))}
@@ -156,25 +157,25 @@ export default async function Home() {
 
       <div className="grid g2">
         <section className="card list">
-          <div className="sec"><h2>⏭ Найближчі</h2><Link href="/events" className="small">Усі →</Link></div>
-          {upcoming.length ? upcoming.map((e) => <EventItem key={e.id} e={e} />) : <Empty>🎉 Нічого не заплановано</Empty>}
+          <div className="sec"><h2>Найближчі</h2><Link href="/events" className="small">Усі →</Link></div>
+          {upcoming.length ? upcoming.map((e) => <EventItem key={e.id} e={e} />) : <Empty>Нічого не заплановано</Empty>}
         </section>
         <section className="card list">
-          <div className="sec"><h2>📎 Бракує сертифіката</h2></div>
-          {needCert.length ? needCert.map((e) => <EventItem key={e.id} e={e} />) : <Empty>✨ Усе в порядку</Empty>}
+          <div className="sec"><h2>Бракує сертифіката</h2></div>
+          {needCert.length ? needCert.map((e) => <EventItem key={e.id} e={e} />) : <Empty>Усе в порядку</Empty>}
         </section>
       </div>
 
       {ideas.length > 0 && (
         <section className="card list">
-          <div className="sec"><h2>💡 Цікаво (ще не зареєстровано)</h2></div>
+          <div className="sec"><h2>Цікаво (ще не зареєстровано)</h2></div>
           {ideas.slice(0, 5).map((e) => <EventItem key={e.id} e={e} />)}
         </section>
       )}
 
       {sm.byTopic.length > 0 && (
         <section className="card">
-          <h2>🏷 Теми цього місяця</h2>
+          <h2>Теми цього місяця</h2>
           {sm.byTopic.map(([name, n]) => (
             <div key={name} style={{ marginBottom: 10 }}>
               <div className="row between small"><span>{name}</span><b>{n}</b></div>
@@ -186,7 +187,7 @@ export default async function Home() {
 
       {!hasTg && (
         <div className="notice small">
-          💬 Швидше додавати заходи можна через Telegram-бота: <Link href="/settings">підключити</Link>.
+          Швидше додавати заходи можна через Telegram-бота: <Link href="/settings">підключити</Link>.
         </div>
       )}
     </>

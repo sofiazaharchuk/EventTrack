@@ -1,17 +1,18 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { Icon } from "./Icon";
 
 type Item = { key: string; icon: string; label: string; hint?: string; href: string };
 const ACTIONS: Item[] = [
-  { key: "new", icon: "➕", label: "Новий захід", href: "/events/new" },
-  { key: "events", icon: "📋", label: "Усі заходи", href: "/events" },
-  { key: "board", icon: "🧩", label: "Дошка (канбан)", href: "/board" },
-  { key: "cal", icon: "🗓", label: "Календар", href: "/calendar" },
-  { key: "rep", icon: "📊", label: "Звіти", href: "/reports" },
-  { key: "pf", icon: "🎓", label: "Портфоліо", href: "/portfolio" },
-  { key: "trash", icon: "🗑", label: "Кошик", href: "/trash" },
-  { key: "set", icon: "⚙️", label: "Налаштування", href: "/settings" },
+  { key: "new", icon: "plus", label: "Новий захід", href: "/events/new" },
+  { key: "events", icon: "list", label: "Усі заходи", href: "/events" },
+  { key: "board", icon: "board", label: "Дошка (канбан)", href: "/board" },
+  { key: "cal", icon: "cal", label: "Календар", href: "/calendar" },
+  { key: "rep", icon: "chart", label: "Звіти", href: "/reports" },
+  { key: "pf", icon: "award", label: "Портфоліо", href: "/portfolio" },
+  { key: "trash", icon: "trash", label: "Кошик", href: "/trash" },
+  { key: "set", icon: "sliders", label: "Налаштування", href: "/settings" },
 ];
 
 /** Палітра команд: Ctrl/⌘+K або «/» — пошук заходів і швидкі переходи. */
@@ -46,7 +47,7 @@ export function CommandPalette() {
       try {
         const r = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
         const j = await r.json();
-        setFound((j.items ?? []).map((e: any) => ({ key: e.id, icon: "📌", label: e.title, href: `/events/${e.id}` })));
+        setFound((j.items ?? []).map((e: any) => ({ key: e.id, icon: "cal", label: e.title, href: `/events/${e.id}` })));
         setSel(0);
       } catch { /* ignore */ }
     }, 180);
@@ -76,7 +77,7 @@ export function CommandPalette() {
               {i === 0 && found.length > 0 && <div className="cp-sec">Заходи</div>}
               {i === found.length && acts.length > 0 && <div className="cp-sec">{found.length ? "Розділи й дії" : q ? "Розділи й дії" : "Швидкі дії"}</div>}
               <button className={`cp-item${i === sel ? " on" : ""}`} onMouseEnter={() => setSel(i)} onClick={() => go(it)}>
-                <span className="cp-ic">{it.icon}</span><span className="cp-l">{it.label}</span>
+                <span className="cp-ic"><Icon n={it.icon} s={17} /></span><span className="cp-l">{it.label}</span>
                 {i === sel && <kbd>↵</kbd>}
               </button>
             </div>
@@ -90,14 +91,14 @@ export function CommandPalette() {
 
 export function PaletteIcon() {
   return (
-    <button type="button" className="hdsearch" onClick={() => window.dispatchEvent(new Event("open-palette"))} aria-label="Пошук">🔍</button>
+    <button type="button" className="hdsearch" onClick={() => window.dispatchEvent(new Event("open-palette"))} aria-label="Пошук"><Icon n="search" s={18} /></button>
   );
 }
 
 export function PaletteButton() {
   return (
     <button type="button" className="topsearch" onClick={() => window.dispatchEvent(new Event("open-palette"))} aria-label="Пошук">
-      <span className="ts-i">🔍</span><span className="ts-t">Шукай заходи, розділи, дії…</span><kbd>Ctrl K</kbd>
+      <span className="ts-i"><Icon n="search" s={17} /></span><span className="ts-t">Шукай заходи, розділи, дії…</span><kbd>Ctrl K</kbd>
     </button>
   );
 }

@@ -9,6 +9,7 @@ import { addLink, deleteEvent, setEventStatus, deleteFile, deleteLink, addCommen
 import { EventForm } from "@/components/EventForm";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { ExtLink, StatusBadge, TopicChip, Empty } from "@/components/ui";
+import { Icon } from "@/components/Icon";
 
 const TABS = [
   ["overview", "Огляд"],
@@ -123,7 +124,7 @@ export default async function EventPage({
           {canEdit && ev.status !== "completed" && (
             <form action={setEventStatus}>
               <input type="hidden" name="id" value={id} /><input type="hidden" name="status" value="completed" />
-              <button className="btn primary done">✅ Позначити завершеним</button>
+              <button className="btn primary done"><Icon n="checkc" s={16} /> Позначити завершеним</button>
             </form>
           )}
           {canEdit && ev.status === "completed" && (
@@ -135,23 +136,23 @@ export default async function EventPage({
           {canEdit && ["idea", "registered"].includes(ev.status) && (
             <form action={setEventStatus}>
               <input type="hidden" name="id" value={id} /><input type="hidden" name="status" value="attended" />
-              <button className="btn">🎟 Відвідано</button>
+              <button className="btn"><Icon n="eye" s={16} /> Відвідано</button>
             </form>
           )}
           {canEdit && (
             <form action={duplicateEvent}>
               <input type="hidden" name="id" value={id} />
-              <button className="btn" title="Створити копію (для регулярних заходів): без дат і файлів">⧉ Дублювати</button>
+              <button className="btn" title="Створити копію (для регулярних заходів): без дат і файлів"><Icon n="copy" s={16} /> Дублювати</button>
             </form>
           )}
           {canEdit && (
             <form action={deleteEvent}>
               <input type="hidden" name="id" value={id} />
-              <ConfirmButton className="btn danger" message="Перенести захід у кошик? Його можна відновити протягом 30 днів.">🗑 У кошик</ConfirmButton>
+              <ConfirmButton className="btn danger" message="Перенести захід у кошик? Його можна відновити протягом 30 днів."><Icon n="trash" s={16} /> У кошик</ConfirmButton>
             </form>
           )}
           {gcal ? (
-            <a className="btn primary" href={gcal} target="_blank" rel="noopener noreferrer">📆 Додати в Google Calendar</a>
+            <a className="btn primary" href={gcal} target="_blank" rel="noopener noreferrer"><Icon n="cal" s={16} /> Додати в Google Calendar</a>
           ) : (
             <span className="small muted">Вкажи дату початку, щоб додати в календар</span>
           )}
@@ -183,10 +184,10 @@ export default async function EventPage({
           <div className="card">
             <h2>Швидкі посилання</h2>
             <div className="row">
-              <ExtLink href={ev.url}>🌐 Сторінка заходу</ExtLink>
-              <ExtLink href={ev.registration_url}>📝 Реєстрація</ExtLink>
-              <ExtLink href={ev.drive_url}>📁 Диск (матеріали/фото)</ExtLink>
-              <ExtLink href={ev.published_url}>🏛 Де опубліковано</ExtLink>
+              <ExtLink href={ev.url}><Icon n="globe" s={15} /> Сторінка заходу</ExtLink>
+              <ExtLink href={ev.registration_url}><Icon n="pen" s={15} /> Реєстрація</ExtLink>
+              <ExtLink href={ev.drive_url}><Icon n="folder" s={15} /> Диск (матеріали/фото)</ExtLink>
+              <ExtLink href={ev.published_url}><Icon n="link" s={15} /> Де опубліковано</ExtLink>
               {!ev.url && !ev.registration_url && !ev.drive_url && !ev.published_url && <span className="muted small">Не додано</span>}
             </div>
           </div>
@@ -195,11 +196,11 @@ export default async function EventPage({
       )}
 
       {tab === "certs" && (
-        <div className="card"><h2>🎓 Сертифікати</h2><FileList list={certs} /><UploadForm kinds={["certificate"]} /></div>
+        <div className="card"><h2>Сертифікати</h2><FileList list={certs} /><UploadForm kinds={["certificate"]} /></div>
       )}
 
       {tab === "files" && (
-        <div className="card"><h2>📂 Презентації, фото, матеріали</h2><FileList list={others} /><UploadForm kinds={["presentation", "material", "photo", "other"]} /></div>
+        <div className="card"><h2>Презентації, фото, матеріали</h2><FileList list={others} /><UploadForm kinds={["presentation", "material", "photo", "other"]} /></div>
       )}
 
       {tab === "discuss" && (
@@ -208,23 +209,23 @@ export default async function EventPage({
             <Empty>Обговорення ще не налаштовано: виконай у Supabase → SQL Editor файл <code>supabase/v9.sql</code>.</Empty>
           ) : (
             <>
-              <h2>🙋 Хто йде</h2>
+              <h2>Хто йде</h2>
               <div className="row">
                 {going.map((g) => <span key={g.user_id} className="badge registered">{who(g.profiles)}</span>)}
                 {!going.length && <span className="muted small">Поки ніхто не відмітився</span>}
               </div>
               <form action={toggleGoing} style={{ marginTop: 10 }}>
                 <input type="hidden" name="event_id" value={id} />
-                <button className="btn">{going.some((g) => g.user_id === user.id) ? "✖ Я не йду" : "🙋 Я йду"}</button>
+                <button className="btn">{going.some((g) => g.user_id === user.id) ? "Я не йду" : "Я йду"}</button>
               </form>
               <hr />
-              <h2>💬 Обговорення</h2>
+              <h2>Обговорення</h2>
               {comments.length ? comments.map((c) => (
                 <div key={c.id} style={{ padding: "8px 0", borderBottom: "1px solid var(--line)" }}>
                   <div className="row between small muted">
                     <span><b style={{ color: "var(--text)" }}>{who(c.profiles)}</b> · {fmtDateTime(c.created_at)}</span>
                     {(c.user_id === user.id || canEdit) && (
-                      <form action={deleteComment}><input type="hidden" name="id" value={c.id} /><input type="hidden" name="event_id" value={id} /><button className="btn sm danger" aria-label="Видалити коментар">✕</button></form>
+                      <form action={deleteComment}><input type="hidden" name="id" value={c.id} /><input type="hidden" name="event_id" value={id} /><button className="btn sm danger" aria-label="Видалити коментар"><Icon n="x" s={14} /></button></form>
                     )}
                   </div>
                   <div style={{ whiteSpace: "pre-wrap" }}>{c.body}</div>
@@ -242,7 +243,7 @@ export default async function EventPage({
 
       {tab === "links" && (
         <div className="card">
-          <h2>🔗 Посилання</h2>
+          <h2>Посилання</h2>
           {links.length ? (
             <table>
               <tbody>
@@ -253,7 +254,7 @@ export default async function EventPage({
                       {canEdit && (
                         <form action={deleteLink}>
                           <input type="hidden" name="id" value={l.id} /><input type="hidden" name="event_id" value={id} />
-                          <button className="btn sm danger">✕</button>
+                          <button className="btn sm danger"><Icon n="x" s={14} /></button>
                         </form>
                       )}
                     </td>
@@ -276,13 +277,13 @@ export default async function EventPage({
 
       {tab === "history" && (
         <div className="card">
-          <h2>🕘 Історія змін</h2>
+          <h2>Історія змін</h2>
           {updates.length ? (
             <table><tbody>
               {updates.map((u) => (
                 <tr key={u.id}>
                   <td className="small muted" style={{ whiteSpace: "nowrap" }}>{fmtDateTime(u.created_at, true)}</td>
-                  <td>{u.source === "telegram" ? "🤖 " : "🖥 "}{u.summary}</td>
+                  <td>{u.source === "telegram" ? "Бот · " : "Сайт · "}{u.summary}</td>
                 </tr>
               ))}
             </tbody></table>
@@ -295,7 +296,7 @@ export default async function EventPage({
           <EventFormLoader ev={ev} workspaceId={workspace.id} topics={topics} />
           <form action={deleteEvent} style={{ marginTop: 16 }}>
             <input type="hidden" name="id" value={id} />
-            <ConfirmButton className="btn danger" message="Перенести захід у кошик? Його можна відновити протягом 30 днів.">🗑 Перенести в кошик</ConfirmButton>
+            <ConfirmButton className="btn danger" message="Перенести захід у кошик? Його можна відновити протягом 30 днів."><Icon n="trash" s={16} /> Перенести в кошик</ConfirmButton>
           </form>
         </>
       )}

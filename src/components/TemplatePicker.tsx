@@ -4,14 +4,14 @@ import { useRef } from "react";
 type Tpl = { label: string; fields: Record<string, string | boolean> };
 
 const TEMPLATES: Tpl[] = [
-  { label: "🏆 Хакатон", fields: { type: "hackathon", status: "registered", my_role: "participant" } },
-  { label: "🎓 Онлайн-курс", fields: { type: "course", status: "registered", my_role: "participant", is_online: true } },
-  { label: "🎤 Конференція", fields: { type: "conference", status: "registered", my_role: "listener" } },
-  { label: "📺 Вебінар", fields: { type: "webinar", status: "registered", my_role: "listener", is_online: true, hours: "1" } },
-  { label: "🛠 Воркшоп", fields: { type: "workshop", status: "registered", my_role: "participant" } },
-  { label: "🥇 Олімпіада / змагання", fields: { type: "olympiad", status: "registered", my_role: "participant" } },
-  { label: "🎙 Я виступаю", fields: { type: "conference", status: "registered", my_role: "speaker" } },
-  { label: "💡 Просто цікаво", fields: { status: "idea" } },
+  { label: "Хакатон", fields: { type: "hackathon", status: "registered", my_role: "participant" } },
+  { label: "Онлайн-курс", fields: { type: "course", status: "registered", my_role: "participant", is_online: true } },
+  { label: "Конференція", fields: { type: "conference", status: "registered", my_role: "listener" } },
+  { label: "Вебінар", fields: { type: "webinar", status: "registered", my_role: "listener", is_online: true, hours: "1" } },
+  { label: "Воркшоп", fields: { type: "workshop", status: "registered", my_role: "participant" } },
+  { label: "Олімпіада / змагання", fields: { type: "olympiad", status: "registered", my_role: "participant" } },
+  { label: "Я виступаю", fields: { type: "conference", status: "registered", my_role: "speaker" } },
+  { label: "Просто цікаво", fields: { status: "idea" } },
 ];
 
 /** Шаблони нового заходу: одним натиском виставляють тип, статус, роль і формат у формі. */

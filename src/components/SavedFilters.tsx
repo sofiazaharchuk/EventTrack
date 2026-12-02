@@ -18,7 +18,9 @@ export function SavedFilters() {
   const [list, setList] = useState<Saved[]>([]);
   useEffect(() => setList(read()), []);
 
-  const qs = sp.toString();
+  const clean = new URLSearchParams(sp.toString());
+  clean.delete("bulk"); // тимчасовий параметр повідомлення, у фільтр не потрапляє
+  const qs = clean.toString();
   const active = list.find((x) => x.qs === qs);
 
   function save() {
@@ -38,11 +40,11 @@ export function SavedFilters() {
     <div className="row noprint" style={{ gap: 6, marginBottom: 10 }}>
       {list.map((s) => (
         <span key={s.name} className="row" style={{ gap: 2 }}>
-          <Link className={`btn sm${active === s ? " primary" : ""}`} href={`${pathname}?${s.qs}`}>⭐ {s.name}</Link>
-          <button type="button" className="btn sm" aria-label={`Видалити фільтр ${s.name}`} onClick={() => remove(s)}>✕</button>
+          <Link className={`btn sm${active === s ? " primary" : ""}`} href={`${pathname}?${s.qs}`}>{s.name}</Link>
+          <button type="button" className="btn sm" aria-label={`Видалити фільтр ${s.name}`} onClick={() => remove(s)}>×</button>
         </span>
       ))}
-      {qs && !active && <button type="button" className="btn sm" onClick={save}>💾 Зберегти цей фільтр</button>}
+      {qs && !active && <button type="button" className="btn sm" onClick={save}>Зберегти цей фільтр</button>}
     </div>
   );
 }

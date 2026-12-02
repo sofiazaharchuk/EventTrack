@@ -1,6 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
 import { prefillFromText } from "@/app/actions";
+import { Icon } from "./Icon";
 
 type Topic = { id: string; name: string };
 
@@ -48,12 +49,12 @@ export function AiFill({ topics }: { topics: Topic[] }) {
 
   return (
     <div ref={root} className="card aifill noprint">
-      <div className="row between"><b>✨ Заповнити за допомогою ШІ</b><span className="small muted">необов’язково</span></div>
+      <div className="row between"><b className="row" style={{ gap: 8 }}><Icon n="sparkle" s={17} /> Заповнити за допомогою ШІ</b><span className="small muted">необов’язково</span></div>
       <textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} maxLength={6000}
         placeholder="Встав посилання на захід, текст афіші чи повідомлення з чату — і форма нижче заповниться сама"
         onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); run(); } }} />
       <div className="row">
-        <button type="button" className="btn primary" disabled={busy || text.trim().length < 3} onClick={run}>{busy ? "⏳ Читаю…" : "Заповнити форму"}</button>
+        <button type="button" className="btn primary" disabled={busy || text.trim().length < 3} onClick={run}>{busy ? "Читаю…" : "Заповнити форму"}</button>
         <span className="small" style={{ color: msg ? (msg.ok ? "var(--ok)" : "var(--danger)") : "var(--muted)" }} aria-live="polite">{msg ? msg.t : "Ctrl+Enter — швидко"}</span>
       </div>
     </div>
