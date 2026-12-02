@@ -12,6 +12,7 @@ import { findDuplicates, dupWarning, rankSimilar } from "../dups";
 import { logError } from "../errors";
 import { statsView, setGoal, deadlinesView, noCertView, doneView, portfolioView } from "./extra";
 import { applyEditText, EDIT_HELP } from "./draftEdit";
+import { detectIntent, smallTalk, suggestIntents } from "./intents";
 import { TZ } from "../time";
 import { googleCalendarUrl } from "../ics";
 import { answerCallback, deleteMessage, downloadFile, editMessage, esc, sendMessage, typing, type Keyboard } from "../telegram";
@@ -237,17 +238,6 @@ function unsupportedMessage(chatId: number, m: any) {
   return sendMessage(chatId, "🤔 Цей тип повідомлення я поки не розумію. Надішли текст, посилання, фото афіші, PDF сертифіката або голосове.", kb);
 }
 
-/** Швидкі відповіді на вітання, подяку й «що ти вмієш» — без ШІ. */
-function smallTalk(text: string): "hi" | "thanks" | "help" | "bye" | null {
-  const t = text.trim().toLowerCase().replace(/[!.?,…)(🙂😊👋❤️🙏]+/gu, " ").replace(/\s+/g, " ").trim();
-  if (!t || t.length > 40) return null;
-  if (/^(привіт|вітаю|доброго ранку|добрий день|добрий вечір|доброго вечора|доброї ночі|хай|хей|hello|hi|hey|йо|здоров|слава україні)( .*)?$/u.test(t)) return "hi";
-  if (/^(дякую|дяка|дякуємо|спасибі|дуже дякую|thanks|thank you|thx|супер|класно|круто|ок|окей|ok|добре|ясно|зрозуміло|чудово|гарно)( .*)?$/u.test(t)) return "thanks";
-  if (/^(допомога|допоможи|help|що ти вмієш|що ти можеш|що вмієш|як тобою користуватись|як користуватись|як це працює|інструкція|команди)( .*)?$/u.test(t)) return "help";
-  if (/^(па|бувай|до побачення|на добраніч|па-па|bye)( .*)?$/u.test(t)) return "bye";
-  return null;
-}
-
 const KNOWN_CMDS = ["/start", "/menu", "/help", "/add", "/search", "/subs", "/trash", "/week", "/list", "/report", "/find", "/stats", "/goal", "/deadlines", "/done", "/nocert", "/portfolio", "/space", "/site", "/ai", "/id", "/link"];
 
 function lev(a: string, b: string): number {
@@ -286,7 +276,10 @@ async function chatContext(admin: DB, ws: string): Promise<string> {
 
 /** Відповідь на повідомлення, що не схоже на захід: ШІ відповідає за даними користувачки, а якщо він недоступний — дружня підказка з кнопками. */
 async function answerChat(admin: DB, chatId: number, p: Profile, text: string, hint?: string) {
+  // найближчі за словником розділи («дидлайни» → ⏰ Дедлайни) — кнопками під відповіддю
+  const near = suggestIntents(text, 3);
   const kb = rows(
+    ...(near.length ? [near.map((x) => ({ text: x.label, callback_data: x.cmd === "search" ? "m:find" : `cmd:${x.cmd}` }))] : []),
     [{ text: "➕ Як додати захід", callback_data: "m:add" }, { text: "🔎 Знайти захід", callback_data: "m:find" }],
     [{ text: "🗓 Тиждень", callback_data: "m:week" }, { text: "⏰ Дедлайни", callback_data: "m:deadlines" }],
     MENU_BTN,
@@ -311,37 +304,6 @@ async function answerChat(admin: DB, chatId: number, p: Profile, text: string, h
 
 // ---------- голосові повідомлення ----------
 type VoiceFile = { file_id: string; mime_type?: string };
-
-/** Голосові команди без створення чернетки: «що на цьому тижні», «дедлайни», «статистика»… */
-const VOICE_CMDS: Array<[RegExp, string]> = [
-  [/^(?:а |ну )?(?:що|шо|покажи|які)(?![\p{L}]).*тижн/iu, "/week"],
-  [/^(?:а |ну )?(?:які |покажи |що там з |скажи )?(?:мої )?дедлайн/iu, "/deadlines"],
-  [/^(?:покажи |яка |скажи )?(?:мою )?статистик|^скільки.*годин/iu, "/stats"],
-  [/^(?:де |у яких |які |покажи ).*(?:без сертифікат|нема сертифікат)/iu, "/nocert"],
-  [/^(?:які |покажи |що ).*минул/iu, "/done"],
-  [/^(?:покажи |дай )?(?:мої |всі )(?:заходи|курси)$|^список заходів$/iu, "/list"],
-  [/^(?:покажи |дай )?(?:моє |посилання на )?портфоліо$/iu, "/portfolio"],
-];
-const SEARCH_VERB = /^(?:будь ласка[,\s]+)?(?:привіт[,\s]+)?(?:то |а |ну |слухай[,\s]+|так[,\s]+)?(?:(?:мені )?(?:(?:можеш|можете|допоможи|допоможіть|хочу|хочеш|треба|потрібно|мені треба) )*(?:знайди|знайдіть|знайти|знайдеш|відшукай|відшукати|пошукай|пошукайте|пошукати|шукай|шукати|підбери|підібрати|порадь|порадити|є якісь|чи є|де знайти|де є))(?![\p{L}])[\s,:-]*/iu;
-const FILLER = /(?<![\p{L}])(?:мені|якийсь|якісь|якусь|якесь|такий|такі|такого|цей|ці|будь-який|будь|який|яка|які|мої|нам|ще|щось|десь|будь ласка|пожалуйста)(?![\p{L}])/giu;
-const EVENT_WORD = /(?<![\p{L}])(?:захід|заходи|заходів|заходу|курс\p{L}*|[хгh]\p{L}{0,3}катон\p{L}*|hackathon\p{L}*|hackaton\p{L}*|hack|конференці\p{L}*|conference\p{L}*|вебінар\p{L}*|webinar\p{L}*|олімпіад\p{L}*|olympiad\p{L}*|воркшоп\p{L}*|workshop\p{L}*|мітап\p{L}*|мітінг\p{L}*|meetup\p{L}*|event\p{L}*|bootcamp\p{L}*|буткемп\p{L}*|summit\p{L}*|саміт\p{L}*|форум\p{L}*|forum|змагання|конкурс\p{L}*|contest|competition|інтенсив\p{L}*|стажуван\p{L}*|інтернатур\p{L}*|internship\p{L}*|школ\p{L}*|лекці\p{L}*|тренінг\p{L}*|ctf)(?![\p{L}])/iu;
-
-/** Прибирає лапки, емодзі й крапки з розпізнаного голосу та виправляє типові помилки розпізнавання («no AI» → «по AI»). */
-function cleanSpoken(text: string): string {
-  return text
-    .replace(/^[\s«»"“”„'`*_\-–—.…,:;!?🎙🔎]+/u, "")
-    .replace(/[\s«»"“”„'`*_]+$/u, "")
-    .replace(/(?<![\p{L}])no(?![\p{L}])(?=\s+(?:AI|ai|ШІ|шi|python|Python|кібер\p{L}*|IT|ІТ))/gu, "по");
-}
-
-/** Якщо повідомлення — прохання знайти захід, повертає тему (рядок) або "" (тема не названа). Інакше null. */
-function searchIntent(raw: string): string | null {
-  const t = cleanSpoken(raw.trim());
-  if (!SEARCH_VERB.test(t) || !EVENT_WORD.test(t)) return null;
-  const topic = t.replace(SEARCH_VERB, "").replace(FILLER, " ").replace(/\s+/g, " ").replace(/[\s.,!?…]+$/u, "").trim();
-  const rest = topic.replace(new RegExp(EVENT_WORD.source, "giu"), "").replace(/(?<![\p{L}])(?:на|по|з|із|про|для|в|у|і|та|з|about|on|in|for|of|the|a)(?![\p{L}])/giu, "").replace(/[\s.,!?]+/g, "");
-  return rest.length >= 2 ? topic : ""; // тільки «знайди захід» без теми → перепитаємо
-}
 
 function voiceErrorText(msg: string): string {
   if (/GEMINI_API_KEY/.test(msg)) return "🔑 Для голосових потрібен <code>GEMINI_API_KEY</code>.";
@@ -572,6 +534,24 @@ async function foundToDraft(admin: DB, chatId: number, p: Profile, rowId: string
 }
 
 // ---------- розбір повідомлення ШІ ----------
+/** Виконує намір, розпізнаний словником (./intents). */
+async function runIntent(admin: DB, chatId: number, profile: Profile, it: NonNullable<ReturnType<typeof detectIntent>>) {
+  if (it.kind === "search") {
+    const wsId = await getEditableWorkspace(admin, profile);
+    if (!wsId) return sendMessage(chatId, "У тебе лише перегляд — додавати заходи не можна.");
+    return it.topic ? runSearch(admin, chatId, profile, wsId, it.topic.slice(0, 300)) : askSearch(admin, chatId, profile, wsId);
+  }
+  if (it.kind === "cmd") return handleCommand(admin, chatId, profile, it.arg ? `${it.cmd} ${it.arg}` : it.cmd);
+  if (it.kind === "site") {
+    return sendMessage(chatId, "📅 Календар на сайті:", rows(siteBtn(it.label, it.path).length ? siteBtn(it.label, it.path) : [{ text: "🗓 Тиждень", callback_data: "m:week" }], MENU_BTN));
+  }
+  const kb = rows([{ text: "🗂 Мої заходи", callback_data: "cmd:list" }, { text: "🗓 Тиждень", callback_data: "cmd:week" }], MENU_BTN);
+  if (it.topic === "add") return sendMessage(chatId, HELP_ADD, rows([{ text: "🔎 Знайти захід", callback_data: "m:find" }], MENU_BTN));
+  if (it.topic === "edit") return sendMessage(chatId, "✏️ Щоб змінити чи доповнити захід: відкрий «🗂 Мої заходи» (або знайди його командою <code>/find слово</code>), обери захід і натисни «✏️ Дописати інформацію». Усе докладне редагування — на сайті.", kb);
+  if (it.topic === "delete") return sendMessage(chatId, "🗑 Щоб видалити захід: відкрий його (🗂 Мої заходи або <code>/find слово</code>) і натисни «Видалити». Він потрапить у кошик на 30 днів — звідти можна відновити (/trash).", kb);
+  return sendMessage(chatId, "⏰ Нагадування приходять самі: за день і за годину до заходу та за ~3 години до кінця реєстрації. Усі найближчі дедлайни — тут:", rows([{ text: "⏰ Дедлайни", callback_data: "cmd:deadlines" }], MENU_BTN));
+}
+
 async function handleContent(admin: DB, chatId: number, profile: Profile, m: any, text: string, opts: { fromVoice?: boolean } = {}) {
   // очікуємо запит для пошуку заходів (після «🔎 Знайти захід»)
   if (text && !m.photo && !m.document) {
@@ -586,23 +566,19 @@ async function handleContent(admin: DB, chatId: number, profile: Profile, m: any
       return runSearch(admin, chatId, profile, wsId, text.slice(0, 300));
     }
   }
-  // «знайди хакатон з ШІ» / «що на цьому тижні» — і голосом, і текстом, без кнопок
+  // словник: «знайди хакатон з ШІ», «що на тижні», «дидлайни», «звіт за листопад», «постав ціль 100» — і голосом, і текстом, без кнопок
   if (text && !m.photo && !m.document) {
-    const q = searchIntent(text);
-    if (q !== null) {
-      const wsId = await getEditableWorkspace(admin, profile);
-      if (!wsId) return sendMessage(chatId, "У тебе лише перегляд — додавати заходи не можна.");
-      return q ? runSearch(admin, chatId, profile, wsId, q.slice(0, 300)) : askSearch(admin, chatId, profile, wsId);
-    }
-    if (text.length < 80) {
-      const hit = VOICE_CMDS.find(([re]) => re.test(text));
-      if (hit) return handleCommand(admin, chatId, profile, hit[1]);
-    }
+    const it = detectIntent(text);
+    if (it) return runIntent(admin, chatId, profile, it);
   }
   if (text && !m.photo && !m.document) {
     const talk = smallTalk(text);
     if (talk === "hi") return sendMessage(chatId, "Привіт! 👋 Надішли мені захід (текстом, посиланням, фото афіші чи голосовим) — або обери розділ:", menuView().keyboard);
     if (talk === "thanks") return sendMessage(chatId, "Будь ласка! 🙂 Якщо треба щось додати чи знайти — я на місці.", rows(MENU_BTN));
+    if (talk === "how") return sendMessage(chatId, "Все добре, я на місці! 😊 Надішли захід (текстом, посиланням, фото чи голосовим) або обери розділ:", menuView().keyboard);
+    if (talk === "who") return sendMessage(chatId, "Я EventLog-бот 🤖 Веду облік твоїх заходів, курсів і сертифікатів: додаю їх із тексту, посилання, афіші чи голосового, шукаю нові в інтернеті й нагадую про дедлайни.", rows(MENU_BTN));
+    if (talk === "sorry") return sendMessage(chatId, "Нічого страшного! 🙂 Просто напиши ще раз або обери розділ.", rows(MENU_BTN));
+    if (talk === "ok") return sendMessage(chatId, "👌 Якщо треба щось додати чи знайти — я на місці.", rows(MENU_BTN));
     if (talk === "bye") return sendMessage(chatId, "До зустрічі! 👋 Нагадування про заходи я надішлю сам.");
     if (talk === "help") return sendMessage(chatId, HELP_ADD, rows(MENU_BTN));
   }
