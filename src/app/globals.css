@@ -768,3 +768,64 @@ label.toggle > input[type=checkbox]:focus-visible { outline: 2px solid var(--bra
 .card form > .row { align-items: stretch; }
 .card form > .row > label.toggle { width: auto; }
 .card form > .row > select { width: auto; min-width: 200px; }
+
+/* ====================== v15: онбординг, портфоліо (екран і PDF), приватність ====================== */
+.onb { padding: 22px; }
+.onb-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
+.onb-head h2 { margin: 0 0 2px; font-size: 18px; }
+.onb-head p { margin: 0; }
+.onb-ring { --p: 0%; flex: none; width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--brand) var(--p), var(--line) 0); position: relative; }
+.onb-ring::before { content: ""; position: absolute; inset: 5px; border-radius: 50%; background: var(--card); }
+.onb-ring b { position: relative; font-size: 13px; font-variant-numeric: tabular-nums; }
+.onb-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.onb-step { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: transparent; transition: border-color .15s, background .15s; }
+.onb-step.next { border-color: color-mix(in srgb, var(--brand) 55%, var(--line)); background: color-mix(in srgb, var(--brand) 7%, transparent); }
+.onb-step.done { opacity: .6; }
+.onb-ic { flex: none; width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand); }
+.onb-step.done .onb-ic { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
+.onb-t { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.onb-step.done .onb-t b { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
+@media (max-width: 520px) { .onb { padding: 16px; } .onb-step { flex-wrap: wrap; } .onb-step .btn { margin-left: 44px; } }
+
+.privgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.privgrid > div { display: grid; gap: 6px; align-content: start; padding: 14px; border: 1px solid var(--line); border-radius: 14px; }
+.privgrid .svgi { color: var(--brand); }
+
+/* портфоліо: екран */
+.pf-card { padding: 28px; }
+.pf-public { max-width: 860px; }
+.pf-brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; color: var(--muted); margin-bottom: 12px; }
+.pf-brand img { border-radius: 6px; }
+.pf-head h1 { font-size: 28px; letter-spacing: -.03em; margin: 0 0 4px; }
+.pf-stats { gap: 12px; margin: 18px 0 8px; }
+.pf-stats > div { border-color: var(--line); border-radius: 14px; padding: 12px 16px; }
+.pf-stats b { font-size: 28px; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.pf-item { border-top-color: var(--line); padding: 16px 0; grid-template-columns: 110px minmax(0, 1fr); }
+.pf-date { font-variant-numeric: tabular-nums; color: var(--muted); opacity: 1; padding-top: 2px; }
+.pf-title { font-size: 16px; letter-spacing: -.01em; }
+.pf-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 3px; font-size: 13px; color: var(--muted); }
+.pf-meta span + span::before { content: ""; display: inline-block; width: 3px; height: 3px; margin: 0 12px 2px 0; border-radius: 50%; background: currentColor; opacity: .5; vertical-align: middle; }
+.pf-cert { display: inline-flex; align-items: center; gap: 4px; color: var(--ok); }
+.pf-res { margin-top: 4px; }
+.pf-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.pf-tags span { padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.pf-foot { display: none; }
+@media (max-width: 520px) { .pf-card { padding: 18px; } .pf-item { grid-template-columns: 1fr; gap: 2px; } }
+
+/* портфоліо: друк / PDF (A4, світлий, без інтерфейсу) */
+@page { size: A4; margin: 16mm 14mm; }
+@media print {
+  :root, :root[data-theme] body, html, body { background: #fff !important; background-image: none !important; color: #111 !important; }
+  .shell { display: block !important; }
+  .main, .pf-public { max-width: none !important; padding: 0 !important; margin: 0 !important; }
+  .side, .navs, .noprint, .topsearch, .hdsearch { display: none !important; }
+  .card.pf-card { border: 0 !important; box-shadow: none !important; background: #fff !important; padding: 0 !important; }
+  .portfolio { color: #111; --muted: #5b6475; --line: #d9dde8; --ok: #0f7a56; }
+  .pf-head h1 { font-size: 24px; }
+  .pf-brand { color: #5b6475; }
+  .pf-stats > div { border: 1px solid #d9dde8; background: #f6f7fb; }
+  .pf-item { break-inside: avoid; padding: 10px 0; }
+  .pf-tags span { border-color: #c9cfdd; color: #3a4254; }
+  .portfolio a { color: #1d3fbf; text-decoration: none; }
+  .pf-foot { display: flex; justify-content: space-between; gap: 12px; margin-top: 22px; padding-top: 10px; border-top: 1px solid #d9dde8; font-size: 11px; color: #5b6475; }
+}

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { getCtx } from "@/lib/workspace";
 import { isAdminEmail } from "@/lib/errors";
 import { Icon } from "@/components/Icon";
@@ -45,7 +46,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         <ThemeSwitch />
       </section>
 
-      <section className="card">
+      <section className="card" id="telegram">
         <h2>Telegram-бот</h2>
         {profile?.telegram_chat_id ? (
           <div className="row between">
@@ -127,6 +128,16 @@ export default async function Settings({ searchParams }: { searchParams: Promise
             <form action={enablePortfolio} style={{ marginTop: 8 }}><button className="btn sm">Згенерувати нове посилання (старе перестане працювати)</button></form>
           </>
         )}
+      </section>
+
+      <section className="card" id="privacy">
+        <h2>Дані та приватність</h2>
+        <div className="privgrid">
+          <div><Icon n="shield" s={18} /><b>Твої дані — лише твої</b><span className="small muted">Заходи й файли бачать тільки учасники твого простору. Публічне портфоліо відкривається лише за секретним посиланням і без файлів та нотаток.</span></div>
+          <div><Icon n="download" s={18} /><b>Експорт у будь-який момент</b><span className="small muted">Блок «Експорт усіх даних» вище дає ZIP з усіма заходами та файлами. Нічого не заблоковано.</span></div>
+          <div><Icon n="trash" s={18} /><b>Кошик на 30 днів</b><span className="small muted">Видалений захід можна відновити протягом 30 днів. Повне видалення акаунта — за запитом на пошту з <Link href="/privacy">сторінки конфіденційності</Link>.</span></div>
+        </div>
+        <p className="small muted" style={{ marginTop: 10 }}><Link href="/privacy">Конфіденційність</Link> · <Link href="/terms">Умови</Link></p>
       </section>
 
       <section className="card" id="password">

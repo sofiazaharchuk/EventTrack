@@ -3,6 +3,7 @@ import { queryEvents } from "@/lib/queries";
 import { PortfolioView } from "@/components/PortfolioView";
 import { PrintButton } from "@/components/PrintButton";
 import Link from "next/link";
+import { Icon } from "@/components/Icon";
 
 export default async function Portfolio({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
@@ -19,10 +20,10 @@ export default async function Portfolio({ searchParams }: { searchParams: Promis
   return (
     <>
       <div className="row between noprint">
-        <h2 style={{ margin: 0 }}>🎓 Портфоліо</h2>
+        <h1 style={{ margin: 0 }}>Портфоліо</h1>
         <div className="row">
           <PrintButton />
-          <Link className="btn" href="/settings#portfolio">🔗 Публічне посилання</Link>
+          <Link className="btn" href="/settings#portfolio"><Icon n="link" s={16} /> Публічне посилання</Link>
         </div>
       </div>
       <form className="card grid g3 noprint" method="get">
@@ -37,10 +38,10 @@ export default async function Portfolio({ searchParams }: { searchParams: Promis
         </div>
         <div style={{ alignSelf: "end" }}><button className="btn primary">Показати</button></div>
       </form>
-      <div className="card">
-        <PortfolioView events={events} title={`Портфоліо участі${name ? ` — ${name}` : ""}`} subtitle={`Період: ${period}`} linkBase />
+      <div className="card pf-card">
+        <PortfolioView events={events} title={`Портфоліо участі${name ? ` — ${name}` : ""}`} subtitle={`Період: ${period}`} linkBase footerUrl={profile?.portfolio_token && process.env.NEXT_PUBLIC_APP_URL ? `${process.env.NEXT_PUBLIC_APP_URL.replace(/\/$/, "")}/p/${profile.portfolio_token}` : undefined} />
       </div>
-      <p className="small muted noprint">У портфоліо потрапляють заходи зі статусом «Завершено» або «Відвідано». Для PDF натисни «Друк / PDF» → «Зберегти як PDF».</p>
+      <p className="small muted noprint">У портфоліо потрапляють заходи зі статусом «Завершено» або «Відвідано». Для PDF натисни «Зберегти як PDF» і в вікні друку обери «Зберегти як PDF» (вимкни «Колонтитули»).</p>
     </>
   );
 }

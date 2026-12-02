@@ -7,6 +7,7 @@ import type { EventRow } from "@/lib/types";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { deleteEvent, setEventStatus } from "../actions";
 import { Icon } from "@/components/Icon";
+import { Onboarding } from "@/components/Onboarding";
 
 export default async function Home() {
   const { supabase, workspace, canEdit, user } = await getCtx();
@@ -106,16 +107,13 @@ export default async function Home() {
         ))}
       </div>
 
-      {canEdit && (totalCount === 0 || !hasTg) && (
-        <section className="card">
-          <h2>З чого почати</h2>
-          <ol className="small" style={{ margin: "8px 0 0", paddingLeft: 20, lineHeight: 1.9 }}>
-            <li><span className={`chk${totalCount > 0 ? " on" : ""}`} /> <Link href="/events/new">Додай перший захід</Link> — або просто перешли його боту</li>
-            <li><span className={`chk${hasTg ? " on" : ""}`} /> <Link href="/settings">Підключи Telegram-бота</Link> — нагадування і швидке додавання</li>
-            <li><span className="chk" /> Встанови сайт як застосунок на телефон (меню браузера → «Установити застосунок»)</li>
-            <li><span className="chk" /> <Link href="/settings#goals">Постав ціль</Link> по годинах навчання на рік</li>
-          </ol>
-        </section>
+      {canEdit && (
+        <Onboarding steps={[
+          { done: totalCount > 0, icon: "plus", title: "Додай перший захід", text: "Вручну, з посилання через ШІ або просто перешли його боту.", href: "/events/new", cta: "Додати" },
+          { done: hasTg, icon: "bot", title: "Підключи Telegram-бота", text: "Додавання голосом і текстом та нагадування про дедлайни.", href: "/settings#telegram", cta: "Підключити" },
+          { done: !!goal, icon: "target", title: "Постав ціль на рік", text: "Годин навчання на рік. Прогрес буде на головній.", href: "/settings#goals", cta: "Поставити" },
+          { done: ((pastRes.data ?? []) as unknown as EventRow[]).some((e) => e.event_files?.some((f) => f.kind === "certificate")), icon: "award", title: "Прикріпи сертифікат", text: "Відкрий завершений захід і додай файл — він потрапить у портфоліо.", href: "/events", cta: "До заходів" },
+        ]} />
       )}
 
       {goal ? (

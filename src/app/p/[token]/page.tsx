@@ -26,7 +26,8 @@ export default async function PublicPortfolio({ params }: { params: Promise<{ to
   return (
     <main className="pf-public">
       <div className="noprint" style={{ textAlign: "right", marginBottom: 12 }}><PrintButton /></div>
-      <PortfolioView events={events} title={`Портфоліо участі${p.display_name ? ` — ${p.display_name}` : ""}`} />
+      <div className="card pf-card"><PortfolioView events={events} title={`Портфоліо участі${p.display_name ? ` — ${p.display_name}` : ""}`} /></div>
+      <p className="small muted noprint" style={{ textAlign: "center", marginTop: 18 }}>Хочеш таке саме? <a href="/welcome">Створи портфоліо в EventLog — безкоштовно</a></p>
     </main>
   );
 }
