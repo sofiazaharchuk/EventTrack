@@ -200,8 +200,8 @@ select { appearance: none; -webkit-appearance: none; padding-right: 34px; cursor
   background-repeat: no-repeat; background-position: right 12px center; }
 input[type=checkbox], input[type=radio] { width: 18px; height: 18px; margin: 0; }
 /* чекбокси тем — «таблетки» */
-label.row:has(> input[type=checkbox]) { padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); cursor: pointer; transition: background .15s, border-color .15s; }
-label.row:has(> input[type=checkbox]:checked) { background: var(--brand-soft); border-color: var(--brand); color: var(--brand) !important; font-weight: 600; }
+label.row:not(.toggle):has(> input[type=checkbox]) { padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); cursor: pointer; transition: background .15s, border-color .15s; }
+label.row:not(.toggle):has(> input[type=checkbox]:checked) { background: var(--brand-soft); border-color: var(--brand); color: var(--brand) !important; font-weight: 600; }
 
 /* посилання-таблетки */
 .xlink { display: inline-flex; align-items: center; gap: 4px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); color: var(--text); font-weight: 500; font-size: 14px; transition: background .15s, border-color .15s, transform .05s; }
@@ -516,7 +516,7 @@ input, select, textarea { border-radius: 12px; }
 /* [dark] */
 :where(:root[data-theme="dark"]) input,
 :where(:root[data-theme="dark"]) select,
-:where(:root[data-theme="dark"]) textarea { background: rgba(255, 255, 255, .04); }
+:where(:root[data-theme="dark"]) textarea { background-color: rgba(255, 255, 255, .04); }
 
 .tabs { border-radius: 14px; }
 .tabs a { border-radius: 10px; }
@@ -687,7 +687,6 @@ h1 { font-size: 26px; letter-spacing: -.03em; margin: 4px 0 16px; }
 .hdsearch, .themebtn { place-items: center; width: 38px; height: 38px; border: 1px solid var(--line); border-radius: 11px; background: var(--card); color: var(--text); cursor: pointer; }
 .themebtn:hover, .hdsearch:hover { background: var(--brand-soft); }
 ol:has(.chk) { list-style: none; padding-left: 0 !important; }
-.side .themebtn { margin: 0 0 8px; }
 .newbtn .plus { display: inline-grid; place-items: center; font-weight: 400; }
 
 /* статистика: тихі іконки замість кольорових емодзі */
@@ -729,5 +728,43 @@ body[data-bulk="1"] .bulkbar { display: flex; }
 .bulkbar select { width: auto; }
 .notice.ok { border-color: color-mix(in srgb, var(--ok) 45%, var(--line)); }
 
-@media (max-width: 800px) { .side .themebtn { display: none; } h1 { font-size: 23px; } }
-@media (min-width: 801px) and (max-width: 1060px) { .side .themebtn { align-self: center; } }
+@media (max-width: 800px) { h1 { font-size: 23px; } }
+
+/* ====================== v14: акуратніші форми, тема вгорі, нова іконка ====================== */
+/* верх меню: логотип + кнопка теми */
+.sidetop { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 4px 16px 6px; }
+.sidetop .logo { margin: 0; min-width: 0; }
+.sidetop .logo img { border-radius: 8px; }
+.sidetop .themebtn { width: 34px; height: 34px; border-radius: 10px; background: transparent; color: var(--muted); flex: none; }
+.sidetop .themebtn:hover { color: var(--text); background: var(--brand-soft); }
+@media (min-width: 801px) and (max-width: 1060px) {
+  .sidetop { flex-direction: column; margin: 0 0 14px; gap: 10px; }
+}
+@media (max-width: 800px) {
+  .sidetop { display: contents; }
+  .side .logo { order: 0; }
+  .side .themebtn { order: 1; margin-left: auto; width: 40px; height: 40px; border-radius: 12px; background: var(--card); color: var(--text); }
+  .side .hdsearch { margin-left: 0; }
+}
+
+/* випадаючий список: стрілка завжди на місці, у темній темі теж */
+select { background-repeat: no-repeat; background-position: right 12px center; background-size: 12px 8px; }
+select option { background: var(--card); color: var(--text); }
+:root[data-theme="dark"] select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%238b95b3' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+input[type=file]::file-selector-button { border-radius: 9px; }
+
+/* перемикач (замість розтягнутих овалів) */
+label.toggle { display: flex; flex-wrap: nowrap; align-items: center; gap: 12px; margin: 0; padding: 11px 14px; width: 100%; border: 1px solid var(--line); border-radius: 12px; background: transparent; color: var(--text); font-weight: 500; font-size: 14px; line-height: 1.35; cursor: pointer; transition: border-color .15s, background .15s; }
+label.toggle:hover { border-color: color-mix(in srgb, var(--brand) 45%, var(--line)); }
+label.toggle > span { flex: 1 1 auto; min-width: 0; }
+label.toggle > input[type=checkbox] { appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 38px; height: 22px; margin: 0; padding: 0; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--muted) 38%, transparent); cursor: pointer; transition: background .18s; }
+label.toggle > input[type=checkbox]::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .35); transition: transform .18s; }
+label.toggle > input[type=checkbox]:checked { background: var(--brand); }
+label.toggle > input[type=checkbox]:checked::after { transform: translateX(16px); }
+label.toggle > input[type=checkbox]:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.togglist { display: grid; gap: 10px; }
+.goalform { display: grid; gap: 14px; max-width: 560px; }
+.goalfield input { max-width: 260px; }
+.card form > .row { align-items: stretch; }
+.card form > .row > label.toggle { width: auto; }
+.card form > .row > select { width: auto; min-width: 200px; }

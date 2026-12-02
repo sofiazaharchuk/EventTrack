@@ -83,7 +83,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
           <form action={importIcs} className="grid">
             <input type="file" name="file" accept=".ics,text/calendar" required />
             <div className="row">
-              <label className="row" style={{ gap: 6, margin: 0, color: "var(--text)" }}><input type="checkbox" name="skip_past" defaultChecked style={{ width: "auto" }} /> Пропускати минулі події</label>
+              <label className="toggle"><input type="checkbox" name="skip_past" defaultChecked /><span>Пропускати минулі події</span></label>
               <select name="status" defaultValue="registered" style={{ width: "auto" }}><option value="registered">Статус: Зареєстровано</option><option value="idea">Статус: Цікаво</option></select>
             </div>
             <div><button className="btn primary"><Icon n="upload" s={16} /> Імпортувати</button></div>
@@ -99,11 +99,13 @@ export default async function Settings({ searchParams }: { searchParams: Promise
 
       <section className="card" id="goals">
         <h2>Цілі та дайджест</h2>
-        <form action={saveGoals} className="grid g3" style={{ alignItems: "end" }}>
-          <div><label>Ціль: годин навчання на рік</label><input type="number" name="goal_hours" min={1} max={5000} defaultValue={profile?.goal_hours ?? ""} placeholder="наприклад, 100" /></div>
-          <label className="row" style={{ gap: 8 }}><input type="checkbox" name="weekly_digest" defaultChecked={profile?.weekly_digest ?? true} style={{ width: "auto" }} /> Щопонеділка надсилати в Telegram огляд тижня</label>
-          <label className="row" style={{ gap: 8 }}><input type="checkbox" name="email_reminders" defaultChecked={(profile as any)?.email_reminders ?? false} style={{ width: "auto" }} /> Дублювати нагадування на пошту</label>
-          <button className="btn primary">Зберегти</button>
+        <form action={saveGoals} className="goalform">
+          <div className="goalfield"><label>Ціль: годин навчання на рік</label><input type="number" name="goal_hours" min={1} max={5000} defaultValue={profile?.goal_hours ?? ""} placeholder="наприклад, 100" /></div>
+          <div className="togglist">
+            <label className="toggle"><input type="checkbox" name="weekly_digest" defaultChecked={profile?.weekly_digest ?? true} /><span>Щопонеділка надсилати в Telegram огляд тижня</span></label>
+            <label className="toggle"><input type="checkbox" name="email_reminders" defaultChecked={(profile as any)?.email_reminders ?? false} /><span>Дублювати нагадування на пошту</span></label>
+          </div>
+          <div><button className="btn primary">Зберегти</button></div>
         </form>
         <p className="small muted" style={{ marginTop: 8 }}>Листи потребують <code>RESEND_API_KEY</code> і <code>supabase/v9.sql</code>. Прогрес до цілі видно на головній. Дайджест потребує підключеного Telegram і виконаного <code>supabase/v8.sql</code>.</p>
       </section>

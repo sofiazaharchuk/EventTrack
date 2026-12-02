@@ -30,10 +30,16 @@ export function ThemeSwitch() {
 /** Кнопка-іконка у меню: швидко перемикає темну ↔ світлу. */
 export function ThemeButton() {
   const [dark, setDark] = useState(true);
-  useEffect(() => setDark(document.documentElement.getAttribute("data-theme") !== "light"), []);
+  useEffect(() => {
+    const read = () => setDark(document.documentElement.getAttribute("data-theme") !== "light");
+    read();
+    const mo = new MutationObserver(read);
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => mo.disconnect();
+  }, []);
   return (
     <button type="button" className="themebtn" aria-label={dark ? "Увімкнути світлу тему" : "Увімкнути темну тему"} title="Тема (T)"
-      onClick={() => { const next = dark ? "light" : "dark"; applyTheme(next); setDark(!dark); }}>
+      onClick={() => applyTheme(dark ? "light" : "dark")}>
       <Icon n={dark ? "sun" : "moon"} s={17} />
     </button>
   );
